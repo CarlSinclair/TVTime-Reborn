@@ -196,6 +196,7 @@
     "passkey_none": "パスキーはまだありません。",
     "passkey_unnamed": "パスキー",
     "passkey_added_on": "追加日：%s",
+    "passkey_stale": "このアドレスでは使用できません。登録先:",
     "passkey_last_used": "最終使用日：%s",
     "passkey_never": "未使用",
     "passkey_remove": "削除",

@@ -149,7 +149,9 @@ func TestSupersededTokenReuseOutsideGraceRevokesSessions(t *testing.T) {
 	if _, err := s.Store.DB.Exec(`UPDATE refresh_tokens SET superseded_at = ? WHERE superseded_at IS NOT NULL`, old); err != nil {
 		t.Fatalf("age token: %v", err)
 	}
-	if _, err := authenticate(s, requestWithRefresh(refresh)); err != ErrBadToken {
+	stale := requestWithRefresh(refresh)
+	stale.Header.Set("User-Agent", "another-browser/1.0")
+	if _, err := authenticate(s, stale); err != ErrBadToken {
 		t.Fatalf("stale reuse should be rejected, got %v", err)
 	}
 	var left int

@@ -61,7 +61,7 @@
   <ul class="blocked">
     {{range .Data.Passkeys}}
     <li>
-      <span>{{if .Name}}{{.Name}}{{else}}{{$.T "settings.passkey_unnamed"}}{{end}}<br><small class="muted">{{$.T "settings.passkey_added_on" (slice .CreatedAt 0 10)}} &middot; {{if .LastUsed}}{{$.T "settings.passkey_last_used" (slice .LastUsed 0 10)}}{{else}}{{$.T "settings.passkey_never"}}{{end}}</small></span>
+      <span>{{if .Name}}{{.Name}}{{else}}{{$.T "settings.passkey_unnamed"}}{{end}}<br><small class="muted">{{$.T "settings.passkey_added_on" (slice .CreatedAt 0 10)}} &middot; {{if .LastUsed}}{{$.T "settings.passkey_last_used" (slice .LastUsed 0 10)}}{{else}}{{$.T "settings.passkey_never"}}{{end}}</small>{{if .Stale}}<br><small class="muted">{{$.T "settings.passkey_stale"}} {{.Host}}</small>{{end}}</span>
       <button class="btn ghost small" type="button" data-passkey-delete="{{.ID}}">{{$.T "settings.passkey_remove"}}</button>
     </li>
     {{end}}

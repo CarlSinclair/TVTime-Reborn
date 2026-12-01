@@ -35,16 +35,16 @@ CREATE TABLE users (
   remote_host TEXT NOT NULL DEFAULT ''
 );
 
-CREATE TABLE passkeys (
+CREATE TABLE user_passkeys (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  cred_id BLOB NOT NULL UNIQUE,
-  credential TEXT NOT NULL,
   name TEXT NOT NULL DEFAULT '',
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  last_used TEXT NOT NULL DEFAULT ''
+  cred_id TEXT NOT NULL UNIQUE,
+  credential TEXT NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_used_at DATETIME
 );
-CREATE INDEX idx_passkeys_user ON passkeys(user_id);
+CREATE INDEX idx_user_passkeys_user ON user_passkeys(user_id);
 
 CREATE TABLE recovery_codes (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -108,12 +108,14 @@ CREATE TABLE refresh_tokens (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   token_hash TEXT NOT NULL UNIQUE,
+  expires_at DATETIME NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  user_agent TEXT NOT NULL DEFAULT '',
+  location TEXT NOT NULL DEFAULT '',
   sid TEXT NOT NULL DEFAULT '',
-  device TEXT NOT NULL DEFAULT '',
-  expires_at TEXT NOT NULL,
-  superseded_at TEXT,
-  superseded_by TEXT,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+  superseded_at DATETIME,
+  superseded_by TEXT NOT NULL DEFAULT '',
+  started_at DATETIME
 );
 CREATE INDEX idx_refresh_user ON refresh_tokens(user_id);
 CREATE INDEX idx_refresh_sid ON refresh_tokens(sid);

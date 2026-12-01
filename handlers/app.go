@@ -126,6 +126,7 @@ func New(cfg *config.Config, st *store.Store, a *auth.Service, sy *syncer.Syncer
 		return nil, err
 	}
 	app.configureTelegramLogin()
+	app.initCaptcha()
 	return app, nil
 }
 

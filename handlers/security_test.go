@@ -317,13 +317,11 @@ func TestPasskeyLastMethodGuard(t *testing.T) {
 		t.Fatalf("telegram login status %d", status)
 	}
 	u, _ := e.store.UserByTelegramID(91)
-	if err := e.store.AddPasskey(u.ID, []byte("cred-1"), "{}", "k"); err != nil {
-		t.Fatal(err)
-	}
+	e.addPasskey(u.ID, "cred-1", "k")
 	if err := e.store.UnlinkTelegram(u.ID); err != nil {
 		t.Fatal(err)
 	}
-	rows, _ := e.store.Passkeys(u.ID)
+	rows, _ := e.auth.Passkeys.List(u.ID)
 	if code, out := c.post(fmt.Sprintf("/api/account/passkey/%d/delete", rows[0].ID), nil); code != 400 || out["key"] != "err.passkey_last_method" {
 		t.Fatalf("deleting the only sign-in method must be refused: %d %v", code, out)
 	}
@@ -755,8 +753,5 @@ func TestPasskeyUIHiddenWhenWebAuthnUnavailable(t *testing.T) {
 	disabled := auth.New(e.store, e.cfg.JWTSecret, false)
 	if disabled.PasskeysEnabled() {
 		t.Fatalf("a service without EnableWebAuthn must report passkeys as disabled")
-	}
-	if err := disabled.EnableWebAuthn("127.0.0.1", "http://127.0.0.1", "TVT"); err == nil {
-		t.Fatalf("an IP address is not a valid relying-party id and must be refused, not crash")
 	}
 }

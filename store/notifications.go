@@ -216,51 +216,6 @@ func (s *Store) SaveNotificationPrefs(userID int64, prefs map[string]ChannelPref
 	return tx.Commit()
 }
 
-type PushSub struct {
-	ID        int64
-	UserID    int64
-	Endpoint  string
-	P256dh    string
-	Auth      string
-	UserAgent string
-}
-
-func (s *Store) SavePushSub(userID int64, endpoint, p256dh, auth, ua string) error {
-	if userID <= 0 || endpoint == "" || p256dh == "" || auth == "" {
-		return errors.New("missing required subscription fields")
-	}
-	if _, err := s.DB.Exec(`INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth, user_agent, created_at, last_used_at) VALUES (?,?,?,?,?,?,?)
-	  ON CONFLICT(endpoint) DO UPDATE SET user_id=excluded.user_id, p256dh=excluded.p256dh, auth=excluded.auth, user_agent=excluded.user_agent, last_used_at=excluded.last_used_at`,
-		userID, endpoint, p256dh, auth, ua, Now(), Now()); err != nil {
-		return fmt.Errorf("save push subscription uid=%d: %w", userID, err)
-	}
-	return nil
-}
-
-func (s *Store) DeletePushSub(userID int64, endpoint string) error {
-	if _, err := s.DB.Exec(`DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?`, userID, endpoint); err != nil {
-		return fmt.Errorf("delete push subscription uid=%d: %w", userID, err)
-	}
-	return nil
-}
-
-func (s *Store) PushSubs(userID int64) ([]PushSub, error) {
-	rows, err := s.DB.Query(`SELECT id, user_id, endpoint, p256dh, auth, user_agent FROM push_subscriptions WHERE user_id = ?`, userID)
-	if err != nil {
-		return nil, fmt.Errorf("list push subscriptions uid=%d: %w", userID, err)
-	}
-	defer rows.Close()
-	var out []PushSub
-	for rows.Next() {
-		var p PushSub
-		if err := rows.Scan(&p.ID, &p.UserID, &p.Endpoint, &p.P256dh, &p.Auth, &p.UserAgent); err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
-}
-
 type EpisodeAlert struct {
 	UserID     int64
 	EpisodeID  int64

@@ -196,6 +196,7 @@
     "passkey_none": "ليس لديك مفاتيح مرور بعد.",
     "passkey_unnamed": "مفتاح مرور",
     "passkey_added_on": "أُضيف في %s",
+    "passkey_stale": "لا يمكن استخدامه على هذا العنوان. مسجل على:",
     "passkey_last_used": "آخر استخدام في %s",
     "passkey_never": "لم يُستخدم أبدًا",
     "passkey_remove": "إزالة",

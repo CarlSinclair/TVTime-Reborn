@@ -196,6 +196,7 @@
     "passkey_none": "Você ainda não tem passkeys.",
     "passkey_unnamed": "Passkey",
     "passkey_added_on": "Adicionada em %s",
+    "passkey_stale": "Não funciona neste endereço. Registrada em:",
     "passkey_last_used": "Último uso em %s",
     "passkey_never": "Nunca usada",
     "passkey_remove": "Remover",

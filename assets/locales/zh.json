@@ -196,6 +196,7 @@
     "passkey_none": "你还没有通行密钥。",
     "passkey_unnamed": "通行密钥",
     "passkey_added_on": "添加于 %s",
+    "passkey_stale": "在此地址无法使用。注册于:",
     "passkey_last_used": "最后使用于 %s",
     "passkey_never": "从未使用",
     "passkey_remove": "移除",

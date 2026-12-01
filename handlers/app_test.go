@@ -163,9 +163,19 @@ func (c *client) post(path string, body any) (int, map[string]any) {
 	return resp.StatusCode, out
 }
 
+type passkeyHostTransport struct{}
+
+func (passkeyHostTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	if strings.Contains(r.URL.Path, "/passkey/") {
+		r = r.Clone(r.Context())
+		r.Host = "localhost"
+	}
+	return http.DefaultTransport.RoundTrip(r)
+}
+
 func newClient(t *testing.T, base string) *client {
 	jar, _ := cookiejar.New(nil)
-	c := &client{t: t, base: base, http: &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	c := &client{t: t, base: base, http: &http.Client{Jar: jar, Transport: passkeyHostTransport{}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	c.get("/login")
 	return c
 }
@@ -244,9 +254,7 @@ func newEnv(t *testing.T) *env {
 	ml := mailer.New(cfg)
 	nt := notify.New(st, ml, bot, bundle, notify.NewPusher(st, cfg.JWTSecret, "mailto:test@example.com"), cfg.AppName, cfg.BaseURL)
 	nt.Inline = true
-	if err := a.EnableWebAuthn("localhost", "http://localhost", "TVT"); err != nil {
-		t.Fatalf("webauthn: %v", err)
-	}
+	a.EnablePasskeys("TVT")
 	sy := syncer.New(st, tm)
 	tvdbSrv := fakeTVDB(t)
 	sy.TVDB = tvdb.New("tvdbkey")
@@ -451,4 +459,11 @@ func startTestRedis(t *testing.T) {
 		redis.Close()
 		stop()
 	})
+}
+
+func (e *env) addPasskey(userID int64, credID, name string) {
+	_, err := e.store.DB.Exec(`INSERT INTO user_passkeys (user_id, name, cred_id, credential) VALUES (?, ?, ?, '{}')`, userID, name, credID)
+	if err != nil {
+		panic(err)
+	}
 }

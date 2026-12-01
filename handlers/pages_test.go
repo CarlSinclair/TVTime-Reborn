@@ -4,13 +4,22 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
 
-	"tvt/handlers"
+	hosted "github.com/CarlSinclair/csuit-libs/captcha"
 )
+
+type redirectTo struct{ to *url.URL }
+
+func (r redirectTo) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	req.URL.Scheme, req.URL.Host = r.to.Scheme, r.to.Host
+	return http.DefaultTransport.RoundTrip(req)
+}
 
 func TestOperatorPagesPrivacyDefaultAndFooter(t *testing.T) {
 	e := newEnv(t)
@@ -105,6 +114,10 @@ func TestContactPageSendsToTheOperator(t *testing.T) {
 	var spent sync.Map
 	verify := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
+		if r.URL.Path != "/api/captcha/check" || r.Header.Get("X-Captcha-Key") != "test-key" {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
 		id := r.PostForm.Get("captcha_id")
 		_, used := spent.LoadOrStore(id, true)
 		if id == "solved-1" && !used {
@@ -114,7 +127,8 @@ func TestContactPageSendsToTheOperator(t *testing.T) {
 		io.WriteString(w, `{"solved":false}`)
 	}))
 	defer verify.Close()
-	defer handlers.SetCaptchaVerifyURLForTest("cproof", verify.URL)()
+	vu, _ := url.Parse(verify.URL)
+	t.Cleanup(hosted.SetTransport(redirectTo{vu}))
 	_, page = anon.get("/contact")
 	for _, want := range []string{`data-api="/api/contact"`, `href="mailto:owner@test.example"`, `tg://resolve?domain=tvt_test_bot&amp;start=support`, `class="or-divider"`, `captcha-game-container`} {
 		if !strings.Contains(page, want) {

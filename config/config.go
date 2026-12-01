@@ -91,7 +91,6 @@ func Load() (*Config, error) {
 		TelegramBot:     env("TVT_TELEGRAM_BOT_TOKEN", ""),
 		CaptchaProvider: env("TVT_CAPTCHA_PROVIDER", ""),
 		CaptchaSiteKey:  env("TVT_CAPTCHA_SITE_KEY", ""),
-		CaptchaKey:      env("TVT_CAPTCHA_KEY", ""),
 		TelegramName:    env("TVT_TELEGRAM_BOT_USERNAME", ""),
 		ClientIPHeader:  env("TVT_CLIENT_IP_HEADER", "X-Forwarded-For"),
 		ImageBase:       strings.TrimRight(env("TVT_IMAGE_BASE", "https://image.tmdb.org/t/p"), "/"),

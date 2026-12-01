@@ -59,7 +59,7 @@ func (a *App) twoFASignInMethods(u *store.User) (twofa.Prefs, []twofa.Method, er
 	if err != nil {
 		return p, enabled, err
 	}
-	n, err := a.Store.CountPasskeys(u.ID)
+	n, err := a.Auth.Passkeys.UsableCount(u.ID, a.passkeyHost())
 	if err != nil {
 		logger.Error("AUTH 2fa passkey count uid=%d: %v", u.ID, err)
 		return p, enabled, nil

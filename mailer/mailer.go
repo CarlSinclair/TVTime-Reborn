@@ -6,7 +6,9 @@ import (
 	"net/mail"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/CarlSinclair/csuit-libs/emailkit"
 	shared "github.com/CarlSinclair/csuit-libs/mailer"
 
 	"tvt/config"
@@ -65,6 +67,9 @@ func (m *Mailer) deliver(to, subject, textBody, htmlBody string) error {
 	from := shared.Sender{Address: strings.TrimSpace(m.cfg.MailFrom)}
 	if parsed, err := mail.ParseAddress(m.cfg.MailFrom); err == nil {
 		from = shared.Sender{Name: parsed.Name, Address: parsed.Address}
+	}
+	if htmlBody == "" {
+		htmlBody = emailkit.FromText(emailkit.Platform(m.cfg.AppName), emailkit.Page{Title: subject, Year: time.Now().Year()}, textBody)
 	}
 	err := m.smtp.Send(shared.Message{To: to, From: from, Subject: subject, Text: textBody, HTML: htmlBody})
 	if err != nil {

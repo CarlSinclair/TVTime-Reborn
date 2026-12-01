@@ -196,6 +196,7 @@
     "passkey_none": "아직 패스키가 없습니다.",
     "passkey_unnamed": "패스키",
     "passkey_added_on": "추가일 %s",
+    "passkey_stale": "이 주소에서는 사용할 수 없습니다. 등록된 주소:",
     "passkey_last_used": "마지막 사용 %s",
     "passkey_never": "사용한 적 없음",
     "passkey_remove": "삭제",

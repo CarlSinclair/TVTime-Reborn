@@ -18,7 +18,7 @@
     <label>{{.T "contact.message"}}<textarea name="message" rows="7" maxlength="5000" required></textarea></label>
     <label class="hp" aria-hidden="true">Website<input type="text" name="website" tabindex="-1" autocomplete="off"></label>
     {{if eq .Data.CaptchaProvider "cproof"}}
-    <div class="captcha-game-container cproof-widget" data-captcha="cproof" data-base="{{.Data.CaptchaBase}}" data-unavailable="{{.T "err.captcha_unavailable"}}" data-captcha-required="1" data-start-angle="0" data-tooltip-disabled="{{.T "captcha.complete_first"}}" data-wait-label="{{.T "captcha.securing"}}" data-expired-label="{{.T "captcha.expired"}}" aria-live="polite">
+    <div class="captcha-game-container cproof-widget" data-captcha="cproof" data-unavailable="{{.T "err.captcha_unavailable"}}" data-captcha-required="1" data-start-angle="0" data-tooltip-disabled="{{.T "captcha.complete_first"}}" data-wait-label="{{.T "captcha.securing"}}" data-expired-label="{{.T "captcha.expired"}}" aria-live="polite">
       <div class="captcha-game-view">
         <div class="captcha-game-card">
           <div class="captcha-instructions">
@@ -29,7 +29,7 @@
             <div class="captcha-image-wrapper"><img class="captcha-image-main" alt=""></div>
             <div class="captcha-slider-container"><input type="range" min="0" max="360" value="0" class="captcha-slider" aria-label="{{.T "captcha.instructions"}}"></div>
             <input type="hidden" name="captcha_id" value="">
-            <input type="hidden" name="captcha_answer" value="">
+            <input type="hidden" name="pow_nonce" value="">
           </div>
         </div>
       </div>

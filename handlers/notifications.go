@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"github.com/CarlSinclair/csuit-libs/webpush"
+
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -216,12 +218,12 @@ func (a *App) apiNotificationSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Master[notify.ChanPush] {
-		subs, err := a.Store.PushSubs(u.ID)
+		devices, err := webpush.CountSubscriptions(u.ID)
 		if err != nil {
 			a.fail(w, r, err)
 			return
 		}
-		if len(subs) == 0 {
+		if devices == 0 {
 			a.fail(w, r, apiErr{http.StatusBadRequest, "err.push_not_enabled"})
 			return
 		}
@@ -317,7 +319,7 @@ func (a *App) apiPushSubscribe(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, errBadRequest)
 		return
 	}
-	if err := a.Store.SavePushSub(u.ID, in.Endpoint, in.Keys.P256dh, in.Keys.Auth, trunc(r.UserAgent(), 200)); err != nil {
+	if err := webpush.SavePushSubscription(u.ID, in.Endpoint, in.Keys.P256dh, in.Keys.Auth, trunc(r.UserAgent(), 200)); err != nil {
 		a.fail(w, r, err)
 		return
 	}
@@ -341,7 +343,7 @@ func (a *App) apiPushDevice(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, errBadRequest)
 		return
 	}
-	if err := a.Store.SavePushSub(u.ID, in.Endpoint, in.Keys.P256dh, in.Keys.Auth, "app: "+trunc(r.UserAgent(), 190)); err != nil {
+	if err := webpush.SaveDeviceSubscription(u.ID, in.Endpoint, in.Keys.P256dh, in.Keys.Auth, "app: "+trunc(r.UserAgent(), 190)); err != nil {
 		logger.Error("PUSH device register uid=%d host=%s: %v", u.ID, hostOfURL(in.Endpoint), err)
 		a.fail(w, r, err)
 		return
@@ -369,7 +371,7 @@ func (a *App) apiPushUnsubscribe(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	if err := a.Store.DeletePushSub(u.ID, in.Endpoint); err != nil {
+	if err := webpush.DeletePushSubscription(u.ID, in.Endpoint); err != nil {
 		a.fail(w, r, err)
 		return
 	}

@@ -9,10 +9,11 @@ import (
 	"strings"
 	"time"
 
+	hosted "github.com/CarlSinclair/csuit-libs/captcha"
+
+	"tvt/auth"
 	"tvt/logger"
 )
-
-const captchaService = "https://captcha.csuit.top"
 
 var errCaptchaUnavailable = apiErr{http.StatusServiceUnavailable, "err.captcha_unavailable"}
 
@@ -25,7 +26,7 @@ type captchaSpec struct {
 }
 
 var captchaSpecs = map[string]captchaSpec{
-	"cproof":    {captchaService + "/static/captcha.js", captchaService + "/api/captcha/check", []string{captchaService}},
+	"cproof":    {},
 	"turnstile": {"https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit", "https://challenges.cloudflare.com/turnstile/v0/siteverify", []string{"https://challenges.cloudflare.com"}},
 	"hcaptcha":  {"https://js.hcaptcha.com/1/api.js?render=explicit", "https://api.hcaptcha.com/siteverify", []string{"https://hcaptcha.com", "https://*.hcaptcha.com"}},
 	"recaptcha": {"https://www.google.com/recaptcha/api.js?render=explicit", "https://www.google.com/recaptcha/api/siteverify", []string{"https://www.google.com", "https://www.gstatic.com"}},
@@ -86,8 +87,20 @@ func (a *App) captchaPageData(data map[string]any) {
 	data["CaptchaProvider"] = p
 	data["CaptchaScript"] = captchaSpecs[p].script
 	data["CaptchaSite"] = a.Cfg.CaptchaSiteKey
-	if p == "cproof" {
-		data["CaptchaBase"] = captchaService
+}
+
+func (a *App) initCaptcha() {
+	hosted.UseKey(func() string { return a.Cfg.CaptchaKey })
+	hosted.ClientIP = auth.ClientIP
+}
+
+func (a *App) captchaRelay(h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if a.captchaProvider() != "cproof" {
+			http.NotFound(w, r)
+			return
+		}
+		h(w, r)
 	}
 }
 
@@ -100,22 +113,19 @@ func (a *App) captchaPass(ctx context.Context, token string) (bool, error) {
 	if token == "" {
 		return false, nil
 	}
+	if p == "cproof" {
+		return hosted.Solved(token), nil
+	}
 	spec := captchaSpecs[p]
 	rctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	form := url.Values{"secret": {a.Cfg.CaptchaKey}, "response": {token}}
-	if p == "cproof" {
-		form = url.Values{"captcha_id": {token}}
-	}
 	req, err := http.NewRequestWithContext(rctx, http.MethodPost, spec.verify, strings.NewReader(form.Encode()))
 	if err != nil {
 		logger.Error("CAPTCHA verify request failed provider=%s: %v", p, err)
 		return false, errCaptchaUnavailable
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	if p == "cproof" {
-		req.Header.Set("X-Captcha-Key", a.Cfg.CaptchaKey)
-	}
 	resp, err := captchaClient.Do(req)
 	if err != nil {
 		logger.Error("CAPTCHA provider unreachable provider=%s: %v", p, err)
@@ -130,9 +140,6 @@ func (a *App) captchaPass(ctx context.Context, token string) (bool, error) {
 	if err != nil {
 		logger.Error("CAPTCHA provider reply unreadable provider=%s: %v", p, err)
 		return false, errCaptchaUnavailable
-	}
-	if p == "cproof" {
-		return strings.Contains(string(body), `"solved":true`), nil
 	}
 	var out struct {
 		Success bool     `json:"success"`

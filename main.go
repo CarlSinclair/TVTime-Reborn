@@ -103,23 +103,11 @@ func main() {
 	}
 	nt := notify.New(st, ml, bot, bundle, notify.NewPusher(st, cfg.JWTSecret, vapidSubject), cfg.AppName, cfg.BaseURL)
 	authSvc := auth.New(st, cfg.JWTSecret, cfg.CookieSecure)
-	if n, err := settings.MigrateSecrets(); err != nil {
-		logger.Error("SECRETS app config migration finished with errors resealed=%d err=%v", n, err)
-	} else if n > 0 {
-		logger.Info("SECRETS app config resealed=%d", n)
-	}
-	if n, err := authSvc.MigrateTOTP(); err != nil {
-		logger.Error("SECRETS totp migration finished with errors resealed=%d err=%v", n, err)
-	} else if n > 0 {
-		logger.Info("SECRETS totp resealed=%d", n)
-	}
 	baseURL, perr := url.Parse(cfg.BaseURL)
 	if perr != nil || baseURL.Hostname() == "" {
 		logger.Fatal("TVT_BASE_URL %q is not a valid URL: %v", cfg.BaseURL, perr)
 	}
-	if err := authSvc.EnableWebAuthn(baseURL.Hostname(), cfg.BaseURL, cfg.AppName); err != nil {
-		logger.Warn("passkeys disabled: %v (use a real domain or localhost as TVT_BASE_URL)", err)
-	}
+	authSvc.EnablePasskeys(cfg.AppName)
 	var mediaStore media.Store = &media.Disk{Dir: filepath.Join(cfg.DataDir, "media")}
 	if cfg.S3.Configured() {
 		s3, err := media.NewS3(cfg.S3)

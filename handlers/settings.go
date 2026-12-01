@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"github.com/CarlSinclair/csuit-libs/webpush"
+
 	"github.com/CarlSinclair/csuit-libs/twofa"
 	"net/http"
 	"strings"
@@ -112,13 +114,13 @@ func (a *App) pageSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		data["Prefs"] = rows
-		devices, err := a.Store.PushSubs(u.ID)
+		devices, err := webpush.CountSubscriptions(u.ID)
 		if err != nil {
 			logger.Error("PAGE settings push uid=%d: %v", u.ID, err)
 			a.errorPage(w, r, http.StatusInternalServerError, "err.internal")
 			return
 		}
-		data["PushDevices"] = len(devices)
+		data["PushDevices"] = devices
 		data["TelegramReady"] = a.Bot.Configured()
 		data["EmailReady"] = u.Email != "" && u.EmailVerified
 	}

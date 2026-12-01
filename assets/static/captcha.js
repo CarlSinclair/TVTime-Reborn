@@ -58,10 +58,9 @@
   };
 
   const bindHosted = (box) => {
-    const base = box.dataset.base;
-    loadStyle(base + "/static/captcha.css");
-    loadScript(base + "/static/captcha.js").then(() => {
-      if (window.CProof) window.CProof.bindAll();
+    loadStyle("/static/shared/captcha.css");
+    loadScript("/static/shared/captcha.js").then(() => {
+      if (window.CTimeCaptcha) window.CTimeCaptcha.bindAll();
     }).catch((err) => fail(box, err));
   };
 

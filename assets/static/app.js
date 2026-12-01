@@ -2254,7 +2254,7 @@
         try {
           const begin = await api("/api/auth/passkey/begin");
           const cred = await navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(begin.options.publicKey) });
-          const done = await api("/api/auth/passkey/finish", cred.toJSON());
+          const done = await api("/api/auth/passkey/finish?t=" + encodeURIComponent(begin.token), cred.toJSON());
           go(done);
         } catch (err) {
           passkeyLogin.disabled = false;
@@ -2274,7 +2274,7 @@
         try {
           const begin = await api("/api/auth/passkey/begin");
           const cred = await navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(begin.options.publicKey) });
-          const done = await api("/api/auth/2fa/passkey/finish", cred.toJSON());
+          const done = await api("/api/auth/2fa/passkey/finish?t=" + encodeURIComponent(begin.token), cred.toJSON());
           go(done);
         } catch (err) {
           passkeyStep.disabled = false;

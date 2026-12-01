@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"database/sql"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -35,12 +37,12 @@ func (a *App) apiPasskeyLoginBegin(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	options, err := a.Auth.BeginPasskeyLogin(w)
+	options, token, err := a.Auth.BeginPasskeyLogin(r)
 	if err != nil {
 		a.passkeyFail(w, r, err)
 		return
 	}
-	a.okJSON(w, map[string]any{"options": options})
+	a.okJSON(w, map[string]any{"options": options, "token": token})
 }
 
 func (a *App) apiPasskeyLoginFinish(w http.ResponseWriter, r *http.Request) {
@@ -104,16 +106,16 @@ func (a *App) apiPasskeyAddBegin(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	n, err := a.Store.CountPasskeys(u.ID)
+	have, err := a.Auth.Passkeys.List(u.ID)
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	if n >= maxPasskeys {
+	if len(have) >= maxPasskeys {
 		a.fail(w, r, errBadRequest)
 		return
 	}
-	options, err := a.Auth.BeginPasskeyRegistration(w, u)
+	options, err := a.Auth.BeginPasskeyRegistration(r, u)
 	if err != nil {
 		a.passkeyFail(w, r, err)
 		return
@@ -153,26 +155,57 @@ func (a *App) apiPasskeyDelete(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, errNotFound)
 		return
 	}
-	n, err := a.Store.CountPasskeys(u.ID)
+	have, err := a.Auth.Passkeys.List(u.ID)
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
+	n := len(have)
 	otherMethod := u.HasPassword() || (u.Email != "" && u.EmailVerified) || u.TelegramID != 0
 	if n <= 1 && !otherMethod {
 		a.fail(w, r, apiErr{http.StatusBadRequest, "err.passkey_last_method"})
 		return
 	}
-	ok, err := a.Store.DeletePasskey(u.ID, id)
-	if err != nil {
+	if err := a.Auth.Passkeys.Delete(u.ID, id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			a.fail(w, r, errNotFound)
+			return
+		}
 		a.fail(w, r, err)
-		return
-	}
-	if !ok {
-		a.fail(w, r, errNotFound)
 		return
 	}
 	a.okJSON(w, nil)
 }
 
-func (a *App) passkeyRows(u *store.User) ([]store.PasskeyRow, error) { return a.Store.Passkeys(u.ID) }
+func (a *App) passkeyHost() string {
+	u, err := url.Parse(a.Cfg.BaseURL)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Hostname())
+}
+
+type PasskeyRow struct {
+	ID        int64
+	Name      string
+	CreatedAt string
+	LastUsed  string
+	Host      string
+	Stale     bool
+}
+
+func (a *App) passkeyRows(u *store.User) ([]PasskeyRow, error) {
+	infos, err := a.Auth.Passkeys.ListFor(u.ID, a.passkeyHost())
+	if err != nil {
+		return nil, err
+	}
+	out := make([]PasskeyRow, 0, len(infos))
+	for _, i := range infos {
+		row := PasskeyRow{ID: i.ID, Name: i.Name, CreatedAt: i.CreatedAt.Format("2006-01-02 15:04:05"), Host: i.Host, Stale: i.Stale}
+		if i.LastUsedAt.Valid {
+			row.LastUsed = i.LastUsedAt.Time.Format("2006-01-02 15:04:05")
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}

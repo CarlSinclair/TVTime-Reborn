@@ -196,6 +196,7 @@
     "passkey_none": "У вас пока нет ключей доступа.",
     "passkey_unnamed": "Ключ доступа",
     "passkey_added_on": "Добавлен: %s",
+    "passkey_stale": "Не работает по этому адресу. Зарегистрирован на:",
     "passkey_last_used": "Последнее использование: %s",
     "passkey_never": "Не использовался",
     "passkey_remove": "Удалить",

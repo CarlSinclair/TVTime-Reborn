@@ -9,8 +9,10 @@ import (
 	"strings"
 	"time"
 
+	hosted "github.com/CarlSinclair/csuit-libs/captcha"
 	"github.com/CarlSinclair/csuit-libs/notifykit"
 	"github.com/CarlSinclair/csuit-libs/pwa"
+	"github.com/CarlSinclair/csuit-libs/sharedjs"
 	"github.com/CarlSinclair/csuit-libs/twofa"
 	"tvt/assets"
 	"tvt/auth"
@@ -28,6 +30,9 @@ func (a *App) routes(mux *http.ServeMux) {
 		logger.Fatal("static fs: %v", err)
 	}
 	files := http.FileServerFS(sub)
+	mux.Handle("GET "+sharedjs.Prefix, sharedjs.Handler())
+	mux.HandleFunc("GET /api/captcha/new", a.captchaRelay(hosted.NewHandler))
+	mux.HandleFunc("POST /api/captcha/verify", a.captchaRelay(hosted.VerifyHandler))
 	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheControl(files)))
 	mux.Handle("GET "+twofa.ConfirmJSPath, twofa.ConfirmJSHandler())
 	mux.Handle("GET "+twofa.TelegramJSPath, twofa.TelegramJSHandler())

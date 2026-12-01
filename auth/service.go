@@ -15,6 +15,7 @@ import (
 	"tvt/store"
 
 	"github.com/CarlSinclair/csuit-libs/authkit"
+	"github.com/CarlSinclair/csuit-libs/passkeys"
 	"github.com/CarlSinclair/csuit-libs/session"
 	"github.com/CarlSinclair/csuit-libs/validate"
 	"github.com/golang-jwt/jwt/v5"
@@ -41,23 +42,44 @@ var (
 )
 
 type Service struct {
-	Store     *store.Store
-	Secret    []byte
-	Secure    bool
-	Sessions  *session.Manager
-	Refresher *session.Refresher
-	pk        *passkeyState
+	Store      *store.Store
+	Secret     []byte
+	Secure     bool
+	Cookies    *authkit.CookieSessions
+	Sessions   *session.Manager
+	Kit        *authkit.Service
+	Passkeys   *passkeys.Service
+	passkeysOn bool
 
 	OnNewDevice func(userID int64)
 }
 
 func New(st *store.Store, secret string, secure bool) *Service {
-	sessions := &session.Manager{Store: sessionStore{st: st}, CacheTTL: AccessTokenDuration, CacheDisabled: true}
-	return &Service{
-		Store: st, Secret: []byte(secret), Secure: secure,
-		Sessions:  sessions,
-		Refresher: &session.Refresher{Store: refreshStore{st: st}, Sessions: sessions, Grace: RotationGrace},
+	dbf := func() *sql.DB { return st.DB }
+	s := &Service{Store: st, Secret: []byte(secret), Secure: secure}
+	cs := &authkit.CookieSessions{
+		Secret:      secret,
+		DB:          dbf,
+		AccessName:  fieldAccess,
+		RefreshName: fieldRefresh,
+		TTL:         func() time.Duration { return RefreshTokenDuration },
+		Tag:         "tvt",
+		OnNewDevice: func(uid int64) {
+			if s.OnNewDevice != nil {
+				s.OnNewDevice(uid)
+			}
+		},
+		Read:  s.field,
+		Write: func(w http.ResponseWriter, _ *http.Request, name, value string) { s.setField(w, name, value) },
 	}
+	if err := cs.Init(); err != nil {
+		panic(fmt.Sprintf("tvt auth: %v", err))
+	}
+	s.Cookies = cs
+	s.Sessions = cs.Mgr
+	s.Kit = cs.Kit
+	s.Passkeys = newPasskeys(dbf, cs.Mgr)
+	return s
 }
 
 func hashToken(t string) string { return authkit.HashToken(t) }
@@ -119,64 +141,43 @@ func (s *Service) CheckPassword(u *store.User, password string) bool {
 }
 
 func (s *Service) signToken(userID int64, scope string, ttl time.Duration) (string, error) {
-	return s.signSessionToken(userID, scope, ttl, "")
-}
-
-// signSessionToken adds the session id. Access tokens are only honoured while
-// their session still has a row in refresh_tokens, so logging out, changing the
-// password or revoking sessions ends them at once instead of at expiry.
-func (s *Service) signSessionToken(userID int64, scope string, ttl time.Duration, sid string, extra ...string) (string, error) {
 	now := time.Now()
-	claims := jwt.MapClaims{
+	return authkit.SignHS256(string(s.Secret), jwt.MapClaims{
 		"user_id": userID,
 		"jti":     uuid.NewString(),
 		"scope":   scope,
 		"iat":     now.Unix(),
 		"exp":     now.Add(ttl).Unix(),
-	}
-	if sid != "" {
-		claims["sid"] = sid
-	}
-	if len(extra) > 0 && extra[0] != "" {
-		claims["ua"] = extra[0]
-	}
-	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.Secret)
+	})
 }
 
 func (s *Service) parseToken(raw, scope string) (int64, error) {
-	uid, _, err := s.parseSessionToken(raw, scope)
-	return uid, err
+	claims, err := authkit.ParseHS256(string(s.Secret), raw)
+	if err != nil {
+		return 0, ErrBadToken
+	}
+	if sc, _ := claims["scope"].(string); sc != scope {
+		return 0, ErrBadToken
+	}
+	uid, err := authkit.ClaimInt64(claims["user_id"])
+	if err != nil {
+		return 0, ErrBadToken
+	}
+	return uid, nil
 }
 
 func (s *Service) parseSessionToken(raw, scope string) (int64, string, error) {
-	tok, err := jwt.Parse(raw, func(t *jwt.Token) (any, error) {
-		if t.Method != jwt.SigningMethodHS256 {
-			return nil, errors.New("unexpected signing method")
-		}
-		return s.Secret, nil
-	})
-	if err != nil || !tok.Valid {
-		return 0, "", ErrBadToken
+	uid, err := s.parseToken(raw, scope)
+	if err != nil {
+		return 0, "", err
 	}
-	claims, ok := tok.Claims.(jwt.MapClaims)
-	if !ok {
-		return 0, "", ErrBadToken
-	}
-	if sc, _ := claims["scope"].(string); sc != scope {
-		return 0, "", ErrBadToken
-	}
-	uid, ok := claims["user_id"].(float64)
-	if !ok {
+	claims, err := authkit.UnverifiedClaims(raw)
+	if err != nil {
 		return 0, "", ErrBadToken
 	}
 	sid, _ := claims["sid"].(string)
-	return int64(uid), sid, nil
+	return uid, sid, nil
 }
-
-// deviceTag identifies the browser a token was issued to, by a hash of its
-// User-Agent. It is not a secret: it only lets a reused refresh token from the
-// same browser (a response that never arrived) be told apart from one replayed
-// from somewhere else.
 
 func deviceTag(r *http.Request) string {
 	if r == nil {
@@ -186,40 +187,17 @@ func deviceTag(r *http.Request) string {
 }
 
 func (s *Service) tokenDevice(raw string) string {
-	tok, err := jwt.Parse(raw, func(t *jwt.Token) (any, error) { return s.Secret, nil })
-	if err != nil || !tok.Valid {
+	claims, err := authkit.ParseHS256(string(s.Secret), raw)
+	if err != nil {
 		return ""
 	}
-	if c, ok := tok.Claims.(jwt.MapClaims); ok {
-		ua, _ := c["ua"].(string)
-		return ua
-	}
-	return ""
+	ua, _ := claims["ua"].(string)
+	return ua
 }
 
 func (s *Service) ClearCookies(w http.ResponseWriter) {
 	s.setField(w, fieldAccess, "")
 	s.setField(w, fieldRefresh, "")
-}
-
-func (s *Service) storeRefresh(tx *sql.Tx, userID int64, sid, device, raw string, exp time.Time) error {
-	_, err := tx.Exec(`INSERT INTO refresh_tokens (user_id, sid, device, token_hash, expires_at, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		userID, sid, device, hashToken(raw), store.Ts(exp), store.Now())
-	return err
-}
-
-func (s *Service) unseenDevice(userID int64, device string) bool {
-	if device == "" {
-		return false
-	}
-	var total, same int
-	err := s.Store.DB.QueryRow(`SELECT COUNT(*), COALESCE(SUM(device = ?), 0) FROM refresh_tokens WHERE user_id = ? AND sid <> '' AND superseded_at IS NULL AND expires_at > ?`,
-		device, userID, store.Now()).Scan(&total, &same)
-	if err != nil {
-		logger.Error("AUTH new-device check failed uid=%d err=%v", userID, err)
-		return false
-	}
-	return total > 0 && same == 0
 }
 
 func (s *Service) StartSession(w http.ResponseWriter, userID int64) error {
@@ -240,41 +218,11 @@ func (s *Service) StartSessionFor(w http.ResponseWriter, r *http.Request, userID
 		}
 		logger.Info("AUTH account reactivated by signing in uid=%d", userID)
 	}
-	sid, err := randomToken()
-	if err != nil {
-		return fmt.Errorf("session id uid=%d: %w", userID, err)
+	if r == nil {
+		r = &http.Request{Header: http.Header{}}
 	}
-	device := deviceTag(r)
-	newDevice := s.unseenDevice(userID, device)
-	refresh, err := s.signSessionToken(userID, "refresh", RefreshTokenDuration, sid, device)
-	if err != nil {
-		return fmt.Errorf("sign refresh uid=%d: %w", userID, err)
-	}
-	access, err := s.signSessionToken(userID, "access", AccessTokenDuration, sid)
-	if err != nil {
-		return fmt.Errorf("sign access uid=%d: %w", userID, err)
-	}
-	tx, err := s.Store.DB.Begin()
-	if err != nil {
-		return fmt.Errorf("begin session uid=%d: %w", userID, err)
-	}
-	defer tx.Rollback()
-	if err := s.storeRefresh(tx, userID, sid, device, refresh, time.Now().Add(RefreshTokenDuration)); err != nil {
-		return fmt.Errorf("store refresh uid=%d: %w", userID, err)
-	}
-	if _, err := tx.Exec(`DELETE FROM refresh_tokens WHERE user_id = ? AND (expires_at < ? OR (superseded_at IS NOT NULL AND superseded_at < ?))`,
-		userID, store.Now(), store.Ts(time.Now().Add(-time.Hour))); err != nil {
-		return fmt.Errorf("prune refresh uid=%d: %w", userID, err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit session uid=%d: %w", userID, err)
-	}
-	s.setField(w, fieldAccess, access)
-	s.setField(w, fieldRefresh, refresh)
-	if newDevice && s.OnNewDevice != nil {
-		s.OnNewDevice(userID)
-	}
-	return nil
+	_, err := s.Cookies.Start(w, r, userID, "")
+	return err
 }
 
 // Authenticate resolves the signed-in user for a request. An expired access
@@ -285,56 +233,19 @@ func (s *Service) StartSessionFor(w http.ResponseWriter, r *http.Request, userID
 // new refresh token). A superseded token outside the window is rejected.
 
 func (s *Service) Authenticate(w http.ResponseWriter, r *http.Request) (*store.User, error) {
-	ctx := r.Context()
-	if tok := s.field(r, fieldAccess); tok != "" {
-		if uid, sid, err := s.parseSessionToken(tok, "access"); err == nil && sid != "" {
-			alive, serr := s.Sessions.Valid(ctx, uid, sid)
-			if serr != nil {
-				logger.Error("AUTH session lookup uid=%d: %v", uid, serr)
-				return nil, fmt.Errorf("session lookup uid=%d: %w", uid, serr)
-			}
-			if alive {
-				return s.loadUser(uid)
-			}
+	uid, _, ok, err := s.Cookies.Resolve(w, r)
+	if err != nil {
+		return nil, fmt.Errorf("resolve session: %w", err)
+	}
+	if !ok {
+		return nil, ErrBadToken
+	}
+	u, err := s.loadUser(uid)
+	if err != nil {
+		if errors.Is(err, ErrBadToken) {
+			s.ClearCookies(w)
 		}
-	}
-	refreshTok := s.field(r, fieldRefresh)
-	if refreshTok == "" {
-		return nil, ErrBadToken
-	}
-	if _, _, err := s.parseSessionToken(refreshTok, "refresh"); err != nil {
-		s.ClearCookies(w)
-		return nil, ErrBadToken
-	}
-	device := authkit.DeviceTag(r.UserAgent())
-	out, err := s.Refresher.Refresh(ctx, authkit.HashToken(refreshTok),
-		func() bool { d := s.tokenDevice(refreshTok); return d != "" && d == device },
-		func(uid int64, sid string) (session.Minted, error) {
-			tok, err := s.signSessionToken(uid, "refresh", RefreshTokenDuration, sid, device)
-			if err != nil {
-				return session.Minted{}, err
-			}
-			return session.Minted{Token: tok, Hash: authkit.HashToken(tok), Expires: time.Now().Add(RefreshTokenDuration)}, nil
-		})
-	switch {
-	case errors.Is(err, session.ErrRefreshInvalid), errors.Is(err, session.ErrRefreshReused):
-		s.ClearCookies(w)
-		return nil, ErrBadToken
-	case err != nil:
-		return nil, fmt.Errorf("refresh session: %w", err)
-	}
-	u, err := s.loadUser(out.UserID)
-	if err != nil {
-		s.ClearCookies(w)
 		return nil, err
-	}
-	access, err := s.signSessionToken(out.UserID, "access", AccessTokenDuration, out.SID)
-	if err != nil {
-		return nil, fmt.Errorf("sign access uid=%d: %w", out.UserID, err)
-	}
-	s.setField(w, fieldAccess, access)
-	if out.NewToken != "" {
-		s.setField(w, fieldRefresh, out.NewToken)
 	}
 	return u, nil
 }
@@ -354,15 +265,8 @@ func (s *Service) loadUser(uid int64) (*store.User, error) {
 }
 
 func (s *Service) EndSession(w http.ResponseWriter, r *http.Request) error {
-	var firstErr error
-	if tok := s.field(r, fieldRefresh); tok != "" {
-		_, sid, _ := s.parseSessionToken(tok, "refresh")
-		if _, err := s.Store.DB.Exec(`DELETE FROM refresh_tokens WHERE token_hash = ? OR (sid <> '' AND sid = ?)`, hashToken(tok), sid); err != nil {
-			firstErr = fmt.Errorf("delete session on logout: %w", err)
-		}
-	}
-	s.ClearCookies(w)
-	return firstErr
+	s.Cookies.End(w, r)
+	return nil
 }
 
 func (s *Service) RevokeAll(userID int64) error {
