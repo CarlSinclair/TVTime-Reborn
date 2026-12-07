@@ -8,12 +8,12 @@ import (
 	"time"
 	"tvt/federation"
 
+	"github.com/CarlSinclair/csuit-libs/telegram"
 	"tvt/appconfig"
 	"tvt/config"
 	"tvt/logger"
 	"tvt/mailer"
 	"tvt/media"
-	"tvt/telegram"
 )
 
 type cfgGroup struct {

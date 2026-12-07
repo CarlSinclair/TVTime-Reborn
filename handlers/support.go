@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CarlSinclair/csuit-libs/telegram"
 	"tvt/logger"
 	"tvt/store"
-	"tvt/telegram"
 )
 
 func (a *App) supportGroup() string {

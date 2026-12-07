@@ -60,7 +60,7 @@
   const bindHosted = (box) => {
     loadStyle("/static/shared/captcha.css");
     loadScript("/static/shared/captcha.js").then(() => {
-      if (window.CTimeCaptcha) window.CTimeCaptcha.bindAll();
+      if (window.AppCaptcha) window.AppCaptcha.bindAll();
     }).catch((err) => fail(box, err));
   };
 

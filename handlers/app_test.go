@@ -8,12 +8,12 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
-	"net/url"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/CarlSinclair/csuit-libs/telegram"
 	"tvt/appconfig"
 	"tvt/assets"
 	"tvt/auth"
@@ -27,7 +27,6 @@ import (
 	"tvt/notify"
 	"tvt/store"
 	"tvt/syncer"
-	"tvt/telegram"
 	"tvt/tmdb"
 	"tvt/tvdb"
 
@@ -126,13 +125,12 @@ type client struct {
 }
 
 func (c *client) csrf() string {
-	u, _ := url.Parse(c.base)
-	for _, ck := range c.http.Jar.Cookies(u) {
-		if ck.Name == auth.CookieSession {
-			return auth.BagField(ck.Value, "c")
-		}
+	resp, err := c.http.Get(c.base + "/login")
+	if err != nil {
+		c.t.Fatalf("csrf probe: %v", err)
 	}
-	return ""
+	resp.Body.Close()
+	return resp.Header.Get("X-CSRF-Token")
 }
 
 func (c *client) get(path string) (int, string) {

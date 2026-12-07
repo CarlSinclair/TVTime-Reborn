@@ -1010,7 +1010,7 @@
     },
     "cookies": {
       "title": "Cookies e armazenamento local",
-      "body": "Usamos apenas cookies essenciais: sua sessão de login, proteção CSRF, seu idioma e desafios de segurança de curta duração. Sua escolha de tema fica no armazenamento local do navegador. Não há análises, anúncios nem scripts de rastreamento."
+      "body": "Usamos apenas cookies essenciais: sua sessão de login, proteção CSRF, seu idioma e desafios de segurança de curta duração. Sua escolha de tema fica no armazenamento local do navegador. Não há análises, anúncios nem scripts de rastreamento. O cookie da sua sessão de login dura o tempo que você escolher na página de login: de 1 dia a 1 ano."
     },
     "third": {
       "title": "Outros serviços envolvidos",

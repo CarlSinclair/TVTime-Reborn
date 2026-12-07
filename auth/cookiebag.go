@@ -12,8 +12,7 @@ import (
 const CookieSession = "tt"
 
 const (
-	fieldAccess   = "a"
-	fieldRefresh  = "r"
+	fieldSession  = "s"
 	fieldCSRF     = "c"
 	fieldMFA      = "m"
 	fieldWebAuthn = "w"

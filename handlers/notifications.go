@@ -122,9 +122,17 @@ func (a *App) notifykitHandler(w http.ResponseWriter, r *http.Request) {
 	}).ServeHTTP(w, r)
 }
 
+func init() {
+	ids := make([]string, 0, len(notify.Categories))
+	for _, c := range notify.Categories {
+		ids = append(ids, c.ID)
+	}
+	notifykit.SetCategories(ids...)
+}
+
 func (v *View) NotifBell() template.HTML {
 	cats := map[string]string{}
-	for _, c := range []string{notifykit.CatSecurity, notifykit.CatEpisodes, notifykit.CatSocial, notifykit.CatModeration, notifykit.CatSystem, notifykit.CatOther} {
+	for _, c := range notifykit.Categories() {
 		cats[c] = v.T("notif.cat." + c)
 	}
 	return template.HTML(notifykit.BellHTML("/notifications", v.CSRF, "/static/icons.svg?v="+assetVersion+"#fa-bell", notifykit.Labels{

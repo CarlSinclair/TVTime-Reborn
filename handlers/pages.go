@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"errors"
+	"github.com/CarlSinclair/csuit-libs/authkit"
+	"github.com/CarlSinclair/csuit-libs/uikit"
 	"io/fs"
 	"net/http"
 	"sort"
@@ -33,6 +35,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.Handle("GET "+sharedjs.Prefix, sharedjs.Handler())
 	mux.HandleFunc("GET /api/captcha/new", a.captchaRelay(hosted.NewHandler))
 	mux.HandleFunc("POST /api/captcha/verify", a.captchaRelay(hosted.VerifyHandler))
+	mux.Handle("GET "+uikit.Prefix, uikit.Handler())
 	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheControl(files)))
 	mux.Handle("GET "+twofa.ConfirmJSPath, twofa.ConfirmJSHandler())
 	mux.Handle("GET "+twofa.TelegramJSPath, twofa.TelegramJSHandler())
@@ -281,6 +284,10 @@ func (a *App) pageSimple(name, titleKey string) http.HandlerFunc {
 			case "telegram_failed", "telegram_unavailable", "deactivated", "rate_limited", "internal", "signups_closed":
 				data["ErrorKey"] = "err." + code
 			}
+		}
+		if name == "login" {
+			lang := a.langOf(w, r)
+			data["StaySelect"] = authkit.StaySelect(r, func(key string) string { return a.I18n.T(lang, key) })
 		}
 		a.page(w, r, name, titleKey, data)
 	}

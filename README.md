@@ -60,7 +60,6 @@ The environment holds only what the process needs before it can open its databas
 - `TVT_JWT_SECRET`: 32 or more random characters
 - `TVT_ADMIN_EMAIL`: the verified email that becomes admin
 - `TVT_ADDR`, `TVT_DB`, `TVT_DATA_DIR`: listen address, SQLite file and data directory
-- `TVT_CLIENT_IP_HEADER`: the header your reverse proxy sets for the client address (`CF-Connecting-IP` behind Cloudflare)
 - `TVT_FEDERATION_BLOCK`, `TVT_FEDERATION_ALLOW`: optional host lists for federation
 - `TVT_DEV_LOG_MAIL=1`: log sign-in links instead of sending mail (local development only)
 - `TVT_REDIS_ADDR`, `TVT_REDIS_PASSWORD`, `TVT_REDIS_DB`: optional external Redis, also settable in Admin > Config > Redis. Without one TVT runs a small in-memory server of its own: sign-in tokens, rate limits and Telegram sign-in work the same, but their state is lost on restart

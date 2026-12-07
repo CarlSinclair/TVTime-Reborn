@@ -11,9 +11,9 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/CarlSinclair/csuit-libs/telegram"
 	"tvt/i18n"
 	"tvt/store"
-	"tvt/telegram"
 )
 
 const testLocale = `{"notif":{"episode_aired":{"title":"New {show} episode is out!","body":"{code} {name} & more"},"password_changed":{"title":"Password changed","body":"Your password was changed."}}}`

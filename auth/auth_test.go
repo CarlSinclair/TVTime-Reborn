@@ -29,7 +29,9 @@ func newSvc(t *testing.T) (*Service, *store.User) {
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	return New(st, "0123456789abcdef0123456789abcdef", false), u
+	svc := New(st, "0123456789abcdef0123456789abcdef", false)
+	svc.Cookies.RotateAfter = -1
+	return svc, u
 }
 
 func TestLoginAndPasswordRules(t *testing.T) {
@@ -86,12 +88,12 @@ func startSession(t *testing.T, s *Service, uid int64) string {
 	if n := len(rr.Result().Cookies()); n != 1 {
 		t.Fatalf("one cookie expected, got %d", n)
 	}
-	return BagField(c.Value, fieldRefresh)
+	return BagField(c.Value, fieldSession)
 }
 
 func requestWithRefresh(refresh string) *http.Request {
 	req := httptest.NewRequest("GET", "/", nil)
-	req.AddCookie(&http.Cookie{Name: CookieSession, Value: bag{fieldRefresh: refresh}.encode()})
+	req.AddCookie(&http.Cookie{Name: CookieSession, Value: bag{fieldSession: refresh}.encode()})
 	return req
 }
 
@@ -118,7 +120,7 @@ func TestConcurrentRefreshRotationDoesNotLogOut(t *testing.T) {
 			rec, err := authenticate(s, requestWithRefresh(refresh))
 			results[i] = err
 			if c := sessionOf(rec); c != nil {
-				if r := BagField(c.Value, fieldRefresh); r != "" && r != refresh {
+				if r := BagField(c.Value, fieldSession); r != "" && r != refresh {
 					rotated[i] = true
 				}
 			}
@@ -177,46 +179,12 @@ func TestEmailTokenSingleUse(t *testing.T) {
 	}
 }
 
-func TestClientIPOnlyTrustsForwardedForFromLocalProxy(t *testing.T) {
-	mk := func(remote, xff string) *http.Request {
-		r := httptest.NewRequest("GET", "/", nil)
-		r.RemoteAddr = remote
-		if xff != "" {
-			r.Header.Set("X-Forwarded-For", xff)
-		}
-		return r
-	}
-	cases := []struct{ remote, xff, want string }{
-		{"198.51.100.7:4444", "203.0.113.9", "198.51.100.7"},
-		{"198.51.100.7:4444", "", "198.51.100.7"},
-		{"127.0.0.1:5555", "198.51.100.2, 203.0.113.9", "203.0.113.9"},
-		{"10.1.2.3:5555", "203.0.113.9", "203.0.113.9"},
-		{"127.0.0.1:5555", "not-an-ip", "127.0.0.1"},
-		{"[::1]:5555", "2001:db8::1", "2001:db8::1"},
-	}
-	old := ClientIPHeader
-	ClientIPHeader = "CF-Connecting-IP"
-	r := mk("127.0.0.1:1", "")
-	r.Header.Set("CF-Connecting-IP", "203.0.113.50")
-	if got := ClientIP(r); got != "203.0.113.50" {
-		t.Errorf("custom header: got %s", got)
-	}
-	ClientIPHeader = old
-	for _, c := range cases {
-		if got := ClientIP(mk(c.remote, c.xff)); got != c.want {
-			t.Errorf("ClientIP(remote=%s xff=%q) = %s want %s", c.remote, c.xff, got, c.want)
-		}
-	}
-}
-
 func TestAuthCookiesAreHttpOnly(t *testing.T) {
 	s, u := newSvc(t)
 	w := httptest.NewRecorder()
 	if err := s.StartSession(w, u.ID); err != nil {
 		t.Fatal(err)
 	}
-	r := httptest.NewRequest("GET", "/", nil)
-	s.CSRFToken(w, r)
 	for _, c := range w.Result().Cookies() {
 		if !c.HttpOnly || c.SameSite != http.SameSiteLaxMode {
 			t.Errorf("cookie %s must be HttpOnly and SameSite=Lax: %+v", c.Name, c)
@@ -227,7 +195,7 @@ func TestAuthCookiesAreHttpOnly(t *testing.T) {
 	}
 }
 
-func sessionCookies(t *testing.T, s *Service, uid int64) (access, refresh string) {
+func sessionToken(t *testing.T, s *Service, uid int64) string {
 	t.Helper()
 	rr := httptest.NewRecorder()
 	w := s.WrapResponse(rr, httptest.NewRequest("GET", "/", nil))
@@ -235,40 +203,46 @@ func sessionCookies(t *testing.T, s *Service, uid int64) (access, refresh string
 		t.Fatal(err)
 	}
 	w.WriteHeader(200)
-	c := sessionOf(rr)
-	return BagField(c.Value, fieldAccess), BagField(c.Value, fieldRefresh)
+	return BagField(sessionOf(rr).Value, fieldSession)
 }
 
-func requestWith(access, refresh string) *http.Request {
-	req := httptest.NewRequest("GET", "/", nil)
-	req.AddCookie(&http.Cookie{Name: CookieSession, Value: bag{fieldAccess: access, fieldRefresh: refresh}.encode()})
-	return req
-}
-
-func TestAccessTokenDiesWithItsSession(t *testing.T) {
+func TestSessionDiesWithItsRevocation(t *testing.T) {
 	s, u := newSvc(t)
-	access, refresh := sessionCookies(t, s, u.ID)
-	if _, err := authenticate(s, requestWith(access, refresh)); err != nil {
+	s.Cookies.RotateAfter = time.Hour
+	token := sessionToken(t, s, u.ID)
+	if _, err := authenticate(s, requestWithRefresh(token)); err != nil {
 		t.Fatalf("fresh session rejected: %v", err)
 	}
 	if err := s.RevokeAll(u.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := authenticate(s, requestWith(access, "")); err != ErrBadToken {
-		t.Fatalf("a still-unexpired access token must stop working once sessions are revoked: %v", err)
+	if _, err := authenticate(s, requestWithRefresh(token)); err != ErrBadToken {
+		t.Fatalf("a still-unexpired token must stop working once sessions are revoked: %v", err)
 	}
 
-	access2, refresh2 := sessionCookies(t, s, u.ID)
-	otherAccess, otherRefresh := sessionCookies(t, s, u.ID)
-	req := requestWith(access2, refresh2)
-	if err := s.EndSession(httptest.NewRecorder(), req); err != nil {
+	token2 := sessionToken(t, s, u.ID)
+	otherToken := sessionToken(t, s, u.ID)
+	if err := s.EndSession(httptest.NewRecorder(), requestWithRefresh(token2)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := authenticate(s, requestWith(access2, "")); err != ErrBadToken {
-		t.Fatalf("logout must end that session's access token immediately: %v", err)
+	if _, err := authenticate(s, requestWithRefresh(token2)); err != ErrBadToken {
+		t.Fatalf("logout must end that session immediately: %v", err)
 	}
-	if _, err := authenticate(s, requestWith(otherAccess, otherRefresh)); err != nil {
+	if _, err := authenticate(s, requestWithRefresh(otherToken)); err != nil {
 		t.Fatalf("logging out one device must not end another: %v", err)
+	}
+}
+
+func TestSessionIsNotRotatedWhileFresh(t *testing.T) {
+	s, u := newSvc(t)
+	s.Cookies.RotateAfter = time.Hour
+	token := sessionToken(t, s, u.ID)
+	rr, err := authenticate(s, requestWithRefresh(token))
+	if err != nil {
+		t.Fatalf("fresh session rejected: %v", err)
+	}
+	if c := sessionOf(rr); c != nil {
+		t.Fatalf("a fresh token must not be reissued")
 	}
 }
 
@@ -282,7 +256,7 @@ func startSessionFrom(t *testing.T, s *Service, uid int64, agent string) string 
 		t.Fatalf("start: %v", err)
 	}
 	w.WriteHeader(200)
-	return BagField(sessionOf(rr).Value, fieldRefresh)
+	return BagField(sessionOf(rr).Value, fieldSession)
 }
 
 func requestFrom(refresh, agent string) *http.Request {
@@ -306,7 +280,7 @@ func TestRefreshTokenThatNeverArrivedHealsFromTheSameBrowser(t *testing.T) {
 		t.Fatalf("the same browser presenting the token whose replacement never arrived is not logged out: %v", err)
 	}
 	c := sessionOf(rr)
-	if c == nil || BagField(c.Value, fieldRefresh) == "" || BagField(c.Value, fieldRefresh) == first {
+	if c == nil || BagField(c.Value, fieldSession) == "" || BagField(c.Value, fieldSession) == first {
 		t.Fatalf("it gets a fresh refresh token")
 	}
 	var left int
@@ -314,7 +288,7 @@ func TestRefreshTokenThatNeverArrivedHealsFromTheSameBrowser(t *testing.T) {
 	if left != 1 {
 		t.Fatalf("exactly one live token remains: %d", left)
 	}
-	if _, err := authenticate(s, requestFrom(BagField(c.Value, fieldRefresh), "Phone/1.0")); err != nil {
+	if _, err := authenticate(s, requestFrom(BagField(c.Value, fieldSession), "Phone/1.0")); err != nil {
 		t.Fatalf("and the new token works: %v", err)
 	}
 }

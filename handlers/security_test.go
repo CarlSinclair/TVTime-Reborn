@@ -16,7 +16,7 @@ import (
 	"tvt/trakt"
 	"tvt/tvmaze"
 
-	"github.com/CarlSinclair/csuit-libs/telegramlogin"
+	"github.com/CarlSinclair/csuit-libs/telegram"
 	"github.com/pquerna/otp/totp"
 )
 
@@ -105,17 +105,17 @@ func (c *client) telegramSignIn(id int64, username, name string) int {
 	if !strings.HasPrefix(out["app"].(string), "tg://resolve?domain=") || !strings.Contains(out["web"].(string), "https://t.me/") {
 		c.t.Fatalf("login links must open the Telegram app with a browser fallback: %v", out)
 	}
-	_, _, confirm, _ := telegramlogin.ProcessTelegramLoginStartAs(token, id, "private", "en", telegramlogin.Identity{Username: username, FirstName: name})
+	_, _, confirm, _ := telegram.ProcessTelegramLoginStartAs(token, id, "private", "en", telegram.LoginIdentity{Username: username, FirstName: name})
 	if id > 0 {
 		if confirm == "" {
 			c.t.Fatalf("the bot could not start the sign-in")
 		}
-		if _, reply := telegramlogin.ProcessTelegramLoginConfirm(token, id, "en"); !strings.HasPrefix(reply, "✅") {
+		if _, reply := telegram.ProcessTelegramLoginConfirm(token, id, "en"); !strings.HasPrefix(reply, "✅") {
 			c.t.Fatalf("the bot could not confirm the sign-in: %s", reply)
 		}
 	}
 	req, _ := http.NewRequest("GET", c.base+"/auth/telegram/poll?t="+token, nil)
-	req.Header.Set(telegramlogin.PollSecretHeader, secret)
+	req.Header.Set(telegram.PollSecretHeader, secret)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		c.t.Fatal(err)
@@ -137,7 +137,7 @@ func TestTelegramLoginCreatesAccountAndRejectsForgery(t *testing.T) {
 		t.Fatalf("telegram login start: %d %v", code, out)
 	}
 	req, _ := http.NewRequest("GET", c.base+"/auth/telegram/poll?t=login_0123456789abcdef", nil)
-	req.Header.Set(telegramlogin.PollSecretHeader, "guess")
+	req.Header.Set(telegram.PollSecretHeader, "guess")
 	if resp, err := c.http.Do(req); err != nil || resp.StatusCode != 200 {
 		t.Fatalf("an unknown token must read as expired: %v", err)
 	} else {

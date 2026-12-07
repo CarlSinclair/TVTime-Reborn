@@ -9,11 +9,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/CarlSinclair/csuit-libs/telegram"
 	"tvt/i18n"
 	"tvt/logger"
 	"tvt/mailer"
 	"tvt/store"
-	"tvt/telegram"
 )
 
 const (

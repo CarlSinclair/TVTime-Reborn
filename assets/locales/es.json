@@ -1010,7 +1010,7 @@
     },
     "cookies": {
       "title": "Cookies y almacenamiento local",
-      "body": "Solo se usan cookies esenciales: tu sesión, la protección CSRF, tu idioma y desafíos de seguridad de corta duración. Tu elección de tema se guarda en el almacenamiento local del navegador. No hay analíticas, publicidad ni scripts de seguimiento."
+      "body": "Solo se usan cookies esenciales: tu sesión, la protección CSRF, tu idioma y desafíos de seguridad de corta duración. Tu elección de tema se guarda en el almacenamiento local del navegador. No hay analíticas, publicidad ni scripts de seguimiento. La cookie de tu sesión dura el tiempo que elijas en la página de inicio de sesión: de 1 día a 1 año."
     },
     "third": {
       "title": "Otros servicios implicados",

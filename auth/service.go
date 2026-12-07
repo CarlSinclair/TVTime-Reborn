@@ -58,12 +58,12 @@ func New(st *store.Store, secret string, secure bool) *Service {
 	dbf := func() *sql.DB { return st.DB }
 	s := &Service{Store: st, Secret: []byte(secret), Secure: secure}
 	cs := &authkit.CookieSessions{
-		Secret:      secret,
-		DB:          dbf,
-		AccessName:  fieldAccess,
-		RefreshName: fieldRefresh,
-		TTL:         func() time.Duration { return RefreshTokenDuration },
-		Tag:         "tvt",
+		Secret: secret,
+		DB:     dbf,
+		Name:   fieldSession,
+		TTL:    func() time.Duration { return RefreshTokenDuration },
+		Tag:    "tvt",
+		Stay:   true,
 		OnNewDevice: func(uid int64) {
 			if s.OnNewDevice != nil {
 				s.OnNewDevice(uid)
@@ -196,8 +196,7 @@ func (s *Service) tokenDevice(raw string) string {
 }
 
 func (s *Service) ClearCookies(w http.ResponseWriter) {
-	s.setField(w, fieldAccess, "")
-	s.setField(w, fieldRefresh, "")
+	s.setField(w, fieldSession, "")
 }
 
 func (s *Service) StartSession(w http.ResponseWriter, userID int64) error {

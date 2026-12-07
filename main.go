@@ -16,6 +16,7 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	"github.com/CarlSinclair/csuit-libs/telegram"
 	"tvt/appconfig"
 	"tvt/assets"
 	"tvt/auth"
@@ -30,7 +31,6 @@ import (
 	"tvt/notify"
 	"tvt/store"
 	"tvt/syncer"
-	"tvt/telegram"
 	"tvt/tmdb"
 	"tvt/trakt"
 	"tvt/tvdb"
@@ -48,7 +48,6 @@ func main() {
 		logger.Fatal("database: %v", err)
 	}
 	defer d.Close()
-	auth.ClientIPHeader = cfg.ClientIPHeader
 	st := store.New(d)
 	settings := appconfig.New(st, cfg.JWTSecret, cfg)
 	if keys, err := settings.ImportEnv(); err != nil {

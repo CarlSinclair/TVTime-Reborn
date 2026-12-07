@@ -10,9 +10,9 @@ import (
 	"tvt/i18n"
 	"unicode/utf8"
 
+	"github.com/CarlSinclair/csuit-libs/telegram"
 	"tvt/logger"
 	"tvt/store"
-	"tvt/telegram"
 )
 
 // faqFor is the FAQ the bot shows someone: the entries in their language, or

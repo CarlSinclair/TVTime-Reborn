@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/CarlSinclair/csuit-libs/authkit"
+	"github.com/CarlSinclair/csuit-libs/csrfkit"
 	"html/template"
 	"io"
 	"io/fs"
@@ -19,6 +21,7 @@ import (
 	"github.com/CarlSinclair/csuit-libs/apikit"
 	"github.com/CarlSinclair/csuit-libs/auditlog"
 	"github.com/CarlSinclair/csuit-libs/legalpages"
+	"github.com/CarlSinclair/csuit-libs/telegram"
 	"tvt/appconfig"
 	"tvt/assets"
 	"tvt/auth"
@@ -32,7 +35,6 @@ import (
 	"tvt/notify"
 	"tvt/store"
 	"tvt/syncer"
-	"tvt/telegram"
 	"tvt/tmdb"
 )
 
@@ -41,6 +43,7 @@ type App struct {
 	apiAuth *apikit.Authenticator
 	Store   *store.Store
 	Auth    *auth.Service
+	csrf    *csrfkit.Guard
 	Sync    *syncer.Syncer
 	TMDB    *tmdb.Client
 	Mail    *mailer.Mailer
@@ -277,7 +280,7 @@ func (a *App) render(w http.ResponseWriter, r *http.Request, name string, status
 		return
 	}
 	u := auth.UserFrom(r.Context())
-	v := &View{App: a, Lang: a.lang(w, r, u), User: u, CSRF: a.Auth.CSRFToken(w, r), Title: title, Path: r.URL.Path, Data: data}
+	v := &View{App: a, Lang: a.lang(w, r, u), User: u, CSRF: csrfkit.Token(r), Title: title, Path: r.URL.Path, Data: data}
 	if u != nil {
 		if n, err := a.Store.PendingFriendCount(u.ID); err != nil {
 			logger.Error("RENDER friend requests uid=%d: %v", u.ID, err)
@@ -411,7 +414,23 @@ func (a *App) Handler() http.Handler {
 		_, pattern := mux.Handler(&http.Request{Method: http.MethodGet, URL: &url.URL{Path: "/" + slug}})
 		return pattern != "" && pattern != "/" && pattern != "GET /{slug}"
 	}
-	return a.middleware(mux)
+	a.csrf = &csrfkit.Guard{
+		Secret:    authkit.SignPayload(string(a.Auth.Secret), "tvt-csrf"),
+		SessionID: func(r *http.Request) string { _, sid := a.Auth.Cookies.SIDFrom(r); return sid },
+		Exempt: func(r *http.Request) bool {
+			p := r.URL.Path
+			return p == "/api/telegram/webhook" || p == "/login/2fa/email/link" || isFederation(p) || isMachineAPI(p)
+		},
+		Secure:    func(r *http.Request) bool { return a.Auth.Secure },
+		Tag:       "tvt",
+		ReadBase:  a.Auth.CSRFBase,
+		WriteBase: a.Auth.SetCSRFBase,
+	}
+	if err := a.csrf.Check(); err != nil {
+		logger.Error("csrf guard cannot start: %v", err)
+		panic(err)
+	}
+	return a.middleware(authkit.StayRemember(a.csrf.Middleware(mux)))
 }
 
 type statusWriter struct {
@@ -498,13 +517,6 @@ func (a *App) middleware(next http.Handler) http.Handler {
 					a.fail(sw, r, err)
 					return
 				}
-			}
-		}
-		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions && r.URL.Path != "/api/telegram/webhook" && r.URL.Path != "/login/2fa/email/link" && !isFederation(r.URL.Path) && !isMachineAPI(r.URL.Path) {
-			if !a.Auth.CSRFValid(r) {
-				logger.Warn("CSRF rejected %s %s from=%s", r.Method, r.URL.Path, auth.ClientCountry(r))
-				a.fail(sw, r, errForbidden)
-				return
 			}
 		}
 		next.ServeHTTP(sw, r)

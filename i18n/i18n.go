@@ -3,6 +3,7 @@ package i18n
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/CarlSinclair/csuit-libs/authkit"
 	"io/fs"
 	"sort"
 	"strings"
@@ -157,4 +158,4 @@ func (b *Bundle) TN(lang, key string, vars map[string]string) string {
 	return strings.NewReplacer(pairs...).Replace(s)
 }
 
-var sharedStrings = i18nkit.MergeShared(twofa.SharedStrings, auditlog.SharedStrings, accountkit.SharedStrings)
+var sharedStrings = i18nkit.MergeShared(twofa.SharedStrings, authkit.StayStrings, auditlog.SharedStrings, accountkit.SharedStrings)

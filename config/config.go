@@ -34,7 +34,6 @@ type Config struct {
 	SupportChatID   string
 	TelegramAPIBase string
 	AlertChatID     string
-	ClientIPHeader  string
 	ImageBase       string
 	S3              media.S3Config
 	RedisAddr       string
@@ -92,7 +91,6 @@ func Load() (*Config, error) {
 		CaptchaProvider: env("TVT_CAPTCHA_PROVIDER", ""),
 		CaptchaSiteKey:  env("TVT_CAPTCHA_SITE_KEY", ""),
 		TelegramName:    env("TVT_TELEGRAM_BOT_USERNAME", ""),
-		ClientIPHeader:  env("TVT_CLIENT_IP_HEADER", "X-Forwarded-For"),
 		ImageBase:       strings.TrimRight(env("TVT_IMAGE_BASE", "https://image.tmdb.org/t/p"), "/"),
 		TraktClientID:   env("TVT_TRAKT_CLIENT_ID", ""),
 		TVDBKey:         env("TVT_TVDB_KEY", ""),

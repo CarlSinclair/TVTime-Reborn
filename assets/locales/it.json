@@ -1010,7 +1010,7 @@
     },
     "cookies": {
       "title": "Cookie e archiviazione locale",
-      "body": "Si usano solo cookie essenziali: la sessione di accesso, la protezione CSRF, la lingua e sfide di sicurezza di breve durata. La scelta del tema è salvata nell'archiviazione locale del browser. Non ci sono analisi, pubblicità né script di tracciamento."
+      "body": "Si usano solo cookie essenziali: la sessione di accesso, la protezione CSRF, la lingua e sfide di sicurezza di breve durata. La scelta del tema è salvata nell'archiviazione locale del browser. Non ci sono analisi, pubblicità né script di tracciamento. Il cookie della tua sessione di accesso dura quanto scegli nella pagina di accesso: da 1 giorno a 1 anno."
     },
     "third": {
       "title": "Altri servizi coinvolti",

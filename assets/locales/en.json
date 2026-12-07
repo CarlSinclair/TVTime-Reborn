@@ -1034,7 +1034,7 @@
     },
     "cookies": {
       "title": "Cookies and local storage",
-      "body": "Only essential cookies are used: your login session, CSRF protection, your language and short-lived security challenges. Your theme choice is kept in your browser's local storage. There are no analytics, advertising or tracking scripts."
+      "body": "Only essential cookies are used: your login session, CSRF protection, your language and short-lived security challenges. Your theme choice is kept in your browser's local storage. There are no analytics, advertising or tracking scripts. Your login session cookie lasts as long as you choose on the login page: from 1 day up to 1 year."
     },
     "third": {
       "title": "Other services involved",

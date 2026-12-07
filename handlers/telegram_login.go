@@ -12,9 +12,8 @@ import (
 	"tvt/auth"
 	"tvt/logger"
 	"tvt/store"
-	"tvt/telegram"
 
-	"github.com/CarlSinclair/csuit-libs/telegramlogin"
+	"github.com/CarlSinclair/csuit-libs/telegram"
 )
 
 const tgCallback = "tgl:"
@@ -61,7 +60,7 @@ var tgLoginKeys = map[string]string{
 }
 
 func (a *App) configureTelegramLogin() {
-	telegramlogin.Configure(telegramlogin.Config{
+	telegram.ConfigureLogin(telegram.LoginConfig{
 		OwnDirName: func() string { return instanceName(a.Cfg.AppName, a.Cfg.BaseURL) },
 		Resolve:    a.telegramResolve,
 		Text: func(lang, key string) string {
@@ -75,7 +74,7 @@ func (a *App) configureTelegramLogin() {
 	})
 }
 
-func (a *App) telegramResolve(chatID int64, who telegramlogin.Identity) ([]int64, error) {
+func (a *App) telegramResolve(chatID int64, who telegram.LoginIdentity) ([]int64, error) {
 	if chatID <= 0 {
 		return nil, nil
 	}
@@ -109,24 +108,24 @@ func (a *App) telegramResolve(chatID int64, who telegramlogin.Identity) ([]int64
 	return nil, err
 }
 
-func (a *App) telegramLoginHTTP() telegramlogin.HTTPConfig {
-	return telegramlogin.HTTPConfig{
+func (a *App) telegramLoginHTTP() telegram.LoginHTTPConfig {
+	return telegram.LoginHTTPConfig{
 		BotUsername: func() string { return a.Bot.Username },
 		Where:       auth.ClientCountry,
-		LookupUser: func(id int64) (telegramlogin.Subject, error) {
+		LookupUser: func(id int64) (telegram.LoginSubject, error) {
 			u, err := a.Store.UserByID(id)
 			if err != nil {
-				return telegramlogin.Subject{}, err
+				return telegram.LoginSubject{}, err
 			}
-			return telegramlogin.Subject{ID: u.ID, Disabled: u.IsDeactivated && !u.SelfDeactivated, Payload: u}, nil
+			return telegram.LoginSubject{ID: u.ID, Disabled: u.IsDeactivated && !u.SelfDeactivated, Payload: u}, nil
 		},
-		LogSignIn: func(r *http.Request, s telegramlogin.Subject) {
+		LogSignIn: func(r *http.Request, s telegram.LoginSubject) {
 			a.audit(r, "AUTH telegram_login uid=%d", s.ID)
 		},
 		Temp2FAToken: func(userID int64) (string, error) {
 			return "", errors.New("two-factor sign-in is not used for Telegram sign-in here")
 		},
-		Finalize: func(w http.ResponseWriter, r *http.Request, s telegramlogin.Subject) {
+		Finalize: func(w http.ResponseWriter, r *http.Request, s telegram.LoginSubject) {
 			u, ok := s.Payload.(*store.User)
 			if !ok {
 				logger.Error("AUTH telegram sign-in: unexpected subject payload uid=%d", s.ID)
@@ -147,13 +146,13 @@ func (a *App) apiTelegramLoginStart(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	secret, err := telegramlogin.NewTelegramLoginSecret()
+	secret, err := telegram.NewTelegramLoginSecret()
 	if err != nil {
 		logger.Error("AUTH telegram login start: secret generation failed: %v", err)
 		a.fail(w, r, err)
 		return
 	}
-	token, err := telegramlogin.CreateTelegramLoginToken(secret, auth.ClientCountry(r))
+	token, err := telegram.CreateTelegramLoginToken(secret, auth.ClientCountry(r))
 	if err != nil {
 		logger.Error("AUTH telegram login start: token creation failed: %v", err)
 		a.fail(w, r, apiErr{http.StatusServiceUnavailable, "err.telegram_unavailable"})
@@ -179,7 +178,7 @@ func (a *App) telegramLoginStart(msg *telegram.Message, chat, lang, token string
 		a.sendLoginReply(ctx, chat, "❌ "+a.tgT(lang, "tg.login_invalid", nil), "", "")
 		return
 	}
-	_, reply, confirm, label := telegramlogin.ProcessTelegramLoginStartAs(token, msg.Chat.ID, msg.Chat.Type, lang, telegramlogin.Identity{
+	_, reply, confirm, label := telegram.ProcessTelegramLoginStartAs(token, msg.Chat.ID, msg.Chat.Type, lang, telegram.LoginIdentity{
 		Username: msg.From.Username, FirstName: msg.From.FirstName, Lang: lang,
 	})
 	a.sendLoginReply(ctx, chat, reply, confirm, label)
@@ -190,7 +189,7 @@ func (a *App) telegramLoginConfirm(cq *telegram.CallbackQuery, lang string) {
 	defer cancel()
 	token := strings.TrimPrefix(cq.Data, tgCallback)
 	chat := strconv.FormatInt(cq.Message.Chat.ID, 10)
-	_, reply := telegramlogin.ProcessTelegramLoginConfirm(token, cq.Message.Chat.ID, lang)
+	_, reply := telegram.ProcessTelegramLoginConfirm(token, cq.Message.Chat.ID, lang)
 	if reply == "" {
 		reply = "❌ " + a.tgT(lang, "tg.login_invalid", nil)
 	}

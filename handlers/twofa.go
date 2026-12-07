@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/CarlSinclair/csuit-libs/telegram"
 	"tvt/auth"
 	"tvt/i18n"
 	"tvt/logger"
 	"tvt/store"
-	"tvt/telegram"
 
 	"github.com/CarlSinclair/csuit-libs/redis"
 	"github.com/CarlSinclair/csuit-libs/twofa"

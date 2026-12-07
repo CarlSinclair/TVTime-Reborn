@@ -16,9 +16,8 @@ import (
 	"tvt/auth"
 	"tvt/logger"
 	"tvt/store"
-	"tvt/telegram"
 
-	"github.com/CarlSinclair/csuit-libs/telegramlogin"
+	"github.com/CarlSinclair/csuit-libs/telegram"
 )
 
 func hashLinkToken(t string) string {
@@ -224,7 +223,7 @@ func (a *App) handleTelegramWebhook(w http.ResponseWriter, r *http.Request) {
 	case "/close":
 		a.supportClose(chat, lang)
 	case "/start":
-		if telegramlogin.IsTelegramLoginToken(arg) {
+		if telegram.IsTelegramLoginToken(arg) {
 			a.telegramLoginStart(msg, chat, lang, arg)
 			return
 		}
