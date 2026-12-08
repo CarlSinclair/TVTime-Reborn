@@ -537,3 +537,5 @@ fieldset.lang-fieldset:has(> legend .tswitch-input:not(:checked)) > :not(legend)
 .tfa-level.level-red{background:#b42318}
 .tfa-level.level-yellow{background:#b54708}
 .tfa-level.level-green{background:#067647}
+
+.auth-shell { --bg-color: var(--bg); --text-color: var(--text); --card-bg: var(--panel); --card-muted: var(--panel-2); --primary-color: var(--accent); --primary-hover: var(--accent); --primary-fg: var(--accent-text); --primary-soft: color-mix(in srgb, var(--accent) 20%, transparent); --border-color: var(--border); --text-muted: var(--muted); --error-color: var(--danger); --success-color: var(--ok); --secondary-color: var(--muted); }

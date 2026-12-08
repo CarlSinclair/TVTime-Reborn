@@ -30,7 +30,7 @@ func tgLangFor(a *App, code string) string {
 	if code == "" {
 		return i18n.Fallback
 	}
-	return a.I18n.Pick(code)
+	return a.I18n.Match(code)
 }
 
 func (a *App) apiTelegramLinkToken(w http.ResponseWriter, r *http.Request) {

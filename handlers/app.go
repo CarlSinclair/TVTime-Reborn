@@ -218,10 +218,11 @@ func (v *View) AppName() string                  { return v.App.Cfg.AppName }
 func (v *View) Langs() []string                  { return v.App.I18n.Langs() }
 
 func (a *App) lang(w http.ResponseWriter, r *http.Request, u *store.User) string {
-	if u != nil && a.I18n.Has(u.Locale) {
-		return u.Locale
+	pref := ""
+	if u != nil {
+		pref = u.Locale
 	}
-	return a.I18n.Pick(r.Header.Get("Accept-Language"))
+	return a.I18n.Request(r, pref)
 }
 
 func (a *App) loadTemplates() error {
@@ -390,7 +391,7 @@ func isStatic(p string) bool {
 
 var publicPages = map[string]bool{
 	"/login": true, "/login/2fa": true, "/register": true, "/forgot": true, "/privacy": true, "/about": true,
-	"/offline": true, "/auth/telegram/start": true, "/auth/telegram/poll": true,
+	"/offline": true, "/auth/telegram/start": true, "/auth/telegram/poll": true, "/auth/passkey/begin": true, "/auth/passkey/finish": true,
 }
 
 // publicRoute lists everything reachable without signing in: the sign-in and

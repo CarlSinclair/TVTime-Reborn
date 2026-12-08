@@ -3,7 +3,11 @@ package handlers
 import (
 	"errors"
 	"github.com/CarlSinclair/csuit-libs/authkit"
+	"github.com/CarlSinclair/csuit-libs/csrfkit"
+	"github.com/CarlSinclair/csuit-libs/passkeys"
 	"github.com/CarlSinclair/csuit-libs/uikit"
+	"html"
+	"html/template"
 	"io/fs"
 	"net/http"
 	"sort"
@@ -137,6 +141,9 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /login/2fa/email/link", a.pageMFALink)
 	mux.HandleFunc("POST /api/auth/passkey/begin", a.apiPasskeyLoginBegin)
 	mux.HandleFunc("POST /api/auth/passkey/finish", a.apiPasskeyLoginFinish)
+	mux.HandleFunc("POST /auth/passkey/begin", a.apiPasskeyLoginBegin)
+	mux.HandleFunc("POST /auth/passkey/finish", a.apiPasskeyLoginFinish)
+	mux.Handle("GET "+passkeys.JSPath, passkeys.JSHandler())
 	mux.HandleFunc("POST /api/auth/2fa/passkey/finish", a.apiPasskeyStepFinish)
 	mux.HandleFunc("POST /api/account/passkey/begin", a.apiPasskeyAddBegin)
 	mux.HandleFunc("POST /api/account/passkey/finish", a.apiPasskeyAddFinish)
@@ -287,7 +294,18 @@ func (a *App) pageSimple(name, titleKey string) http.HandlerFunc {
 		}
 		if name == "login" {
 			lang := a.langOf(w, r)
-			data["StaySelect"] = authkit.StaySelect(r, func(key string) string { return a.I18n.T(lang, key) })
+			data["LoginForm"] = uikit.RenderLoginForm(uikit.LoginForm{
+				Lang:       lang,
+				CSRF:       csrfkit.Token(r),
+				Action:     "/api/auth/login",
+				FormID:     "login-form",
+				Attrs:      template.HTMLAttr(`data-api="/api/auth/login" data-success="` + html.EscapeString(a.I18n.T(lang, "auth.magic_sent")) + `"`),
+				ForgotHref: "/forgot",
+				Stay:       authkit.StaySelect(r, func(key string) string { return a.I18n.T(lang, key) }),
+				Telegram:   a.Bot.Configured(),
+				NoCaptcha:  true,
+				NoPasskey:  !a.Auth.PasskeysEnabled(),
+			})
 		}
 		a.page(w, r, name, titleKey, data)
 	}

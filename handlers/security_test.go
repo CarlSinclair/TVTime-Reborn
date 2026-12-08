@@ -744,7 +744,7 @@ func TestPrivacyPageAndAGPLSourceLink(t *testing.T) {
 func TestPasskeyUIHiddenWhenWebAuthnUnavailable(t *testing.T) {
 	e := newEnv(t)
 	anon := newClient(t, e.srv.URL)
-	if _, body := anon.get("/login"); !strings.Contains(body, `id="passkey-login"`) {
+	if _, body := anon.get("/login"); !strings.Contains(body, `data-passkey-login`) {
 		t.Fatalf("passkey button should show when WebAuthn is configured")
 	}
 	if code, _ := anon.post("/api/auth/passkey/begin", nil); code != 200 {

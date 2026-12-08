@@ -139,6 +139,7 @@
   document.addEventListener("submit", async (event) => {
     const form = event.target.closest("form[data-api]");
     if (!form) return;
+    if (event.defaultPrevented && form.hasAttribute("data-magic-form")) return;
     event.preventDefault();
     if (form.dataset.confirm && !(await confirmDialog(form.dataset.confirm))) return;
     const errBox = form.querySelector(".form-error");
@@ -146,7 +147,8 @@
     const submit = form.querySelector('[type="submit"]');
     const data = await run(submit, async () => {
       try {
-        return await api(form.dataset.api, formBody(form));
+        const body = formBody(form);
+        return await api(body.action === "magic" ? "/api/auth/magic" : form.dataset.api, body);
       } catch (err) {
         if (errBox) {
           errBox.textContent = err.message;
@@ -1347,7 +1349,7 @@
     });
   };
 
-  pageInits.push(() => document.querySelectorAll('input[type="password"]').forEach(setupPassword));
+  pageInits.push(() => document.querySelectorAll('input[type="password"]:not(.pass-wrapper input)').forEach(setupPassword));
 
   const q = document.getElementById("q");
   const suggest = document.getElementById("suggest");
@@ -2243,26 +2245,6 @@
   const passkeyError = (err) => (err && err.name === "NotAllowedError" ? t("passkey_cancelled") : err.message);
 
   pageInits.push(() => {
-    const passkeyLogin = document.getElementById("passkey-login");
-    if (passkeyLogin) {
-      if (!passkeysSupported()) {
-        passkeyLogin.disabled = true;
-        passkeyLogin.textContent = t("passkey_unsupported");
-      }
-      passkeyLogin.addEventListener("click", async () => {
-        passkeyLogin.disabled = true;
-        try {
-          const begin = await api("/api/auth/passkey/begin");
-          const cred = await navigator.credentials.get({ publicKey: PublicKeyCredential.parseRequestOptionsFromJSON(begin.options.publicKey) });
-          const done = await api("/api/auth/passkey/finish?t=" + encodeURIComponent(begin.token), cred.toJSON());
-          go(done);
-        } catch (err) {
-          passkeyLogin.disabled = false;
-          toast(passkeyError(err), "error");
-        }
-      });
-    }
-
     const passkeyStep = document.getElementById("passkey-step");
     if (passkeyStep) {
       if (!passkeysSupported()) {

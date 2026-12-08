@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"github.com/CarlSinclair/csuit-libs/authkit"
 	"io/fs"
+	"net/http"
 	"sort"
 	"strings"
 
@@ -23,21 +24,7 @@ const Fallback = "en"
 type Bundle struct {
 	langs    map[string]map[string]string
 	fallback string
-}
-
-func flatten(prefix string, v any, out map[string]string) {
-	switch t := v.(type) {
-	case map[string]any:
-		for k, child := range t {
-			key := k
-			if prefix != "" {
-				key = prefix + "." + k
-			}
-			flatten(key, child, out)
-		}
-	case string:
-		out[prefix] = t
-	}
+	kit      *i18nkit.Kit
 }
 
 func Load(fsys fs.FS, dir, fallback string) (*Bundle, error) {
@@ -54,23 +41,23 @@ func Load(fsys fs.FS, dir, fallback string) (*Bundle, error) {
 		if err != nil {
 			return nil, fmt.Errorf("read locale %s: %w", e.Name(), err)
 		}
-		var raw map[string]any
-		if err := json.Unmarshal(data, &raw); err != nil {
+		flat := map[string]string{}
+		if err := json.Unmarshal(data, &flat); err != nil {
 			return nil, fmt.Errorf("parse locale %s: %w", e.Name(), err)
 		}
-		flat := map[string]string{}
-		flatten("", raw, flat)
 		lang := strings.TrimSuffix(e.Name(), ".json")
 		for k, v := range sharedStrings(lang) {
 			if _, own := flat[k]; !own {
 				flat[k] = v
 			}
 		}
-		b.langs[strings.TrimSuffix(e.Name(), ".json")] = flat
+		b.langs[lang] = flat
 	}
 	if _, ok := b.langs[fallback]; !ok {
 		return nil, fmt.Errorf("fallback locale %q not found", fallback)
 	}
+	b.kit = &i18nkit.Kit{Locales: fsys, Glob: dir + "/*.json", Shared: sharedStrings}
+	b.kit.Init()
 	return b, nil
 }
 
@@ -85,7 +72,6 @@ func (b *Bundle) HasKey(lang, key string) bool {
 }
 
 // Langs returns the supported language codes in a stable order.
-
 func (b *Bundle) Langs() []string {
 	out := make([]string, 0, len(b.langs))
 	for k := range b.langs {
@@ -94,6 +80,16 @@ func (b *Bundle) Langs() []string {
 	sort.Strings(out)
 	return out
 }
+
+// Request is the shared language chain: ?lang=, the signed-in person's saved
+// language, Accept-Language, the visitor's country, then English.
+func (b *Bundle) Request(r *http.Request, userPref string) string {
+	return b.kit.RequestLanguage(r, userPref)
+}
+
+// Match picks the supported language for one code or Accept-Language style
+// list, English when none fits.
+func (b *Bundle) Match(raw string) string { return b.kit.MatchLanguage(raw) }
 
 func (b *Bundle) T(lang, key string, args ...any) string {
 	s, ok := b.langs[lang][key]
@@ -108,23 +104,6 @@ func (b *Bundle) T(lang, key string, args ...any) string {
 		return fmt.Sprintf(s, args...)
 	}
 	return s
-}
-
-// Pick chooses a supported language from an Accept-Language header.
-func (b *Bundle) Pick(header string) string {
-	for _, part := range strings.Split(header, ",") {
-		tag := strings.ToLower(strings.TrimSpace(strings.SplitN(part, ";", 2)[0]))
-		if tag == "" {
-			continue
-		}
-		if b.Has(tag) {
-			return tag
-		}
-		if base := strings.SplitN(tag, "-", 2)[0]; b.Has(base) {
-			return base
-		}
-	}
-	return b.fallback
 }
 
 // Prefix returns every key under prefix (with the prefix stripped) for the
