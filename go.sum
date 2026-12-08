@@ -8,6 +8,10 @@ github.com/CarlSinclair/csuit-libs v1.9.69 h1:3WF18y8s14fifJEVsSll1OR0ccMiJSymGz
 github.com/CarlSinclair/csuit-libs v1.9.69/go.mod h1:VqgNV51oIwR/G0uyK6M6LmVfsTaKwxQE8yS9RUKaWdo=
 github.com/CarlSinclair/csuit-libs v1.9.73 h1:M9QYbNQbdC/znNi/ZYEB+6Ck+QKi26ExsDAQKQVXbFU=
 github.com/CarlSinclair/csuit-libs v1.9.73/go.mod h1:VqgNV51oIwR/G0uyK6M6LmVfsTaKwxQE8yS9RUKaWdo=
+github.com/CarlSinclair/csuit-libs v1.9.76 h1:MTtQQzCvAP7aRZ7hgSMKE4pDDadhm92RRPCPROL+xVk=
+github.com/CarlSinclair/csuit-libs v1.9.76/go.mod h1:VqgNV51oIwR/G0uyK6M6LmVfsTaKwxQE8yS9RUKaWdo=
+github.com/CarlSinclair/csuit-private v1.1.55 h1:HRoaUyPgG8+NqIKeU6wWjx5WOFD8lMMv7UPv6kQr3gU=
+github.com/CarlSinclair/csuit-private v1.1.55/go.mod h1:c4Yu60G4JlEwK8b+cNtXYSP9i1smeEnEoFTzxtvXzqU=
 github.com/Masterminds/semver/v3 v3.5.0 h1:kQceYJfbupGfZOKZQg0kou0DgAKhzDg2NZPAwZ/2OOE=
 github.com/Masterminds/semver/v3 v3.5.0/go.mod h1:4V+yj/TJE1HU9XfppCwVMZq3I84lprf4nC11bSS5beM=
 github.com/alicebob/miniredis/v2 v2.37.0 h1:RheObYW32G1aiJIj81XVt78ZHJpHonHLHW7OLIshq68=

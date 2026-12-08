@@ -188,7 +188,6 @@ func (a *App) handleTelegramWebhook(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
-		reply(lang, "private_only")
 		return
 	}
 	existing, lookupErr := a.Store.UserByTelegramChat(chat)
