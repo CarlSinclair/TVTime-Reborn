@@ -431,7 +431,7 @@ func (a *App) Handler() http.Handler {
 		logger.Error("csrf guard cannot start: %v", err)
 		panic(err)
 	}
-	return a.middleware(authkit.StayRemember(a.csrf.Middleware(mux)))
+	return a.middleware(authkit.StayRemember(a.csrf.Middleware(a.errorPages().ErrorPage(mux))))
 }
 
 type statusWriter struct {
