@@ -16,7 +16,7 @@ import (
 	"tvt/store"
 )
 
-const testLocale = `{"notif":{"episode_aired":{"title":"New {show} episode is out!","body":"{code} {name} & more"},"password_changed":{"title":"Password changed","body":"Your password was changed."}}}`
+const testLocale = `{"notif.episode_aired.title":"New {show} episode is out!","notif.episode_aired.body":"{code} {name} & more","notif.password_changed.title":"Password changed","notif.password_changed.body":"Your password was changed."}`
 
 func testService(t *testing.T) *Service {
 	t.Helper()

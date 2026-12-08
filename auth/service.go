@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -218,7 +219,7 @@ func (s *Service) StartSessionFor(w http.ResponseWriter, r *http.Request, userID
 		logger.Info("AUTH account reactivated by signing in uid=%d", userID)
 	}
 	if r == nil {
-		r = &http.Request{Header: http.Header{}}
+		r = &http.Request{Header: http.Header{}, URL: &url.URL{}}
 	}
 	_, err := s.Cookies.Start(w, r, userID, "")
 	return err
