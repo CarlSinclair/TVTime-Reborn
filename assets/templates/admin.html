@@ -112,7 +112,7 @@
     <label>{{.T "auth.password"}}<input type="password" name="password" autocomplete="new-password" minlength="8" maxlength="72" data-pw-rules required></label>
     <div class="notify-row"><span class="tswitch"><input type="checkbox" class="tswitch-input" id="user-add-verified" name="verified" checked><label for="user-add-verified" class="tswitch-label"><span class="ball"></span></label></span><label class="notify-text" for="user-add-verified">{{.T "admin.user_verified"}}</label></div>
     <p class="form-error" role="alert" hidden></p>
-    <div class="modal-actions"><button class="btn ghost" type="button" data-modal-close>{{.T "settings.cancel"}}</button><button class="btn" type="submit">{{.T "admin.user_add"}}</button></div>
+    <div class="modal-actions"><button class="btn-icon-only btn ghost" type="button" data-modal-close aria-label="{{.T "settings.cancel"}}" title="{{.T "settings.cancel"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-x"></use></svg></button><button class="btn" type="submit">{{.T "admin.user_add"}}</button></div>
   </form>
 </dialog>
 
@@ -127,7 +127,7 @@
     <p class="muted">{{.T "admin.user_password_hint"}}</p>
     <p><button class="btn ghost small" type="button" data-user-reset>{{.T "admin.user_reset"}}</button></p>
     <p class="form-error" role="alert" hidden></p>
-    <div class="modal-actions"><button class="btn ghost" type="button" data-modal-close>{{.T "settings.cancel"}}</button><button class="btn" type="submit">{{.T "settings.save"}}</button></div>
+    <div class="modal-actions"><button class="btn-icon-only btn ghost" type="button" data-modal-close aria-label="{{.T "settings.cancel"}}" title="{{.T "settings.cancel"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-x"></use></svg></button><button class="btn-icon-only" type="submit" aria-label="{{.T "settings.save"}}" title="{{.T "settings.save"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-check"></use></svg></button></div>
     <div class="danger-zone" id="user-edit-status">
       <h3>{{.T "admin.user_status"}}</h3>
       <p class="muted" id="user-edit-protected" hidden>{{.T "admin.user_protected"}}</p>
@@ -203,7 +203,7 @@
   <p class="form-error" role="alert" hidden></p>
   <div class="modal-actions">
     {{if or (eq .Name "mail") (eq .Name "storage") (eq .Name "telegram")}}<button class="btn ghost" type="button" data-config-test="{{.Name}}">{{$.T "admin.cfg_test"}}</button>{{end}}
-    <button class="btn" type="submit">{{$.T "settings.save"}}</button>
+    <button class="btn-icon-only" type="submit" aria-label="{{$.T "settings.save"}}" title="{{$.T "settings.save"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-check"></use></svg></button>
   </div>
 </form>
 {{end}}
@@ -242,7 +242,7 @@
       <div class="notify-row"><span class="tswitch"><input type="checkbox" class="tswitch-input" id="srv-drop-ratings" name="drop_ratings" data-default="0"><label for="srv-drop-ratings" class="tswitch-label"><span class="ball"></span></label></span><label class="notify-text" for="srv-drop-ratings">{{.T "admin.server_drop_ratings"}}</label></div>
       <div class="notify-row"><span class="tswitch"><input type="checkbox" class="tswitch-input" id="srv-drop-comments" name="drop_comments" data-default="0"><label for="srv-drop-comments" class="tswitch-label"><span class="ball"></span></label></span><label class="notify-text" for="srv-drop-comments">{{.T "admin.server_drop_comments"}}</label></div>
     </div>
-    <div class="modal-actions"><button class="btn ghost" type="button" data-modal-close>{{.T "settings.cancel"}}</button><button class="btn danger" type="button" data-server-remove-go></button></div>
+    <div class="modal-actions"><button class="btn-icon-only btn ghost" type="button" data-modal-close aria-label="{{.T "settings.cancel"}}" title="{{.T "settings.cancel"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-x"></use></svg></button><button class="btn danger" type="button" data-server-remove-go></button></div>
   </div>
 </dialog>
 
@@ -252,7 +252,7 @@
     <label>{{.T "admin.server_host"}}<input type="text" name="host" placeholder="tvt.example.org" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>
     <p class="muted">{{.T "admin.server_host_hint"}}</p>
     <p class="form-error" role="alert" hidden></p>
-    <div class="modal-actions"><button class="btn ghost" type="button" data-modal-close>{{.T "settings.cancel"}}</button><button class="btn" type="submit">{{.T "admin.server_connect"}}</button></div>
+    <div class="modal-actions"><button class="btn-icon-only btn ghost" type="button" data-modal-close aria-label="{{.T "settings.cancel"}}" title="{{.T "settings.cancel"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-x"></use></svg></button><button class="btn" type="submit">{{.T "admin.server_connect"}}</button></div>
   </form>
 </dialog>
 {{end}}
@@ -313,7 +313,7 @@
     <p class="form-error" role="alert" hidden></p>
     <div class="modal-actions">
       <button class="icon-btn danger" type="button" data-pages-action="delete" data-page-id="{{.ID}}" data-confirm="{{$.T "admin.pages_delete_confirm"}}" aria-label="{{$.T "admin.pages_delete"}}" title="{{$.T "admin.pages_delete"}}"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg?v={{assetV}}#fa-trash"></use></svg></button>
-      <button class="btn" type="submit">{{$.T "settings.save"}}</button>
+      <button class="btn-icon-only" type="submit" aria-label="{{$.T "settings.save"}}" title="{{$.T "settings.save"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-check"></use></svg></button>
     </div>
   </form>
 </details>
@@ -340,7 +340,7 @@
     </tbody>
   </table>
   <p class="muted">{{.T "admin.md_note"}}</p>
-  <div class="modal-actions"><button class="btn" type="button" data-modal-close>{{.T "js.close"}}</button></div>
+  <div class="modal-actions"><button class="btn-icon-only btn" type="button" data-modal-close aria-label="{{.T "js.close"}}" title="{{.T "js.close"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-x"></use></svg></button></div>
 </dialog>
 
 {{else if eq .Data.Tab "audit"}}

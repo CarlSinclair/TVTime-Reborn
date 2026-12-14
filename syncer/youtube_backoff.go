@@ -61,6 +61,12 @@ func (s *Syncer) ytTripThrottle() (tripped bool, until time.Time) {
 	return true, s.ytThrottle.until
 }
 
+func (s *Syncer) ytClearThrottle() {
+	s.ytMu.Lock()
+	defer s.ytMu.Unlock()
+	s.ytThrottle = ytBackoff{}
+}
+
 func (s *Syncer) ytShowFailed(showID int64) time.Time {
 	s.ytMu.Lock()
 	defer s.ytMu.Unlock()

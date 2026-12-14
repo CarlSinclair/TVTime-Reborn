@@ -19,6 +19,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -71,8 +72,16 @@ type Source struct {
 
 func (s Source) Playlist() bool { return IsPlaylist(s.ID) }
 
+type feedValidator struct {
+	etag    string
+	lastMod string
+	feed    *Feed
+}
+
 type Client struct {
 	version      atomic.Value
+	validMu      sync.Mutex
+	valid        map[string]feedValidator
 	HTTP         *http.Client
 	FeedBase     string
 	SearchBase   string
@@ -109,6 +118,10 @@ func ValidSourceID(id string) bool {
 func ValidVideoID(id string) bool { return videoIDRe.MatchString(id) }
 
 func (c *Client) get(ctx context.Context, rawURL string) (*http.Response, error) {
+	return c.getWith(ctx, rawURL, nil)
+}
+
+func (c *Client) getWith(ctx context.Context, rawURL string, extra map[string]string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("youtube request: %w", err)
@@ -116,6 +129,9 @@ func (c *Client) get(ctx context.Context, rawURL string) (*http.Response, error)
 	req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64; rv:128.0) Gecko/20100101 Firefox/128.0")
 	req.Header.Set("Accept-Language", "en-US,en;q=0.9")
 	req.Header.Set("Cookie", "CONSENT=YES+1; SOCS=CAI")
+	for k, v := range extra {
+		req.Header.Set(k, v)
+	}
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("youtube GET %s: %w", rawURL, err)
@@ -137,6 +153,19 @@ type atomFeed struct {
 
 // Feed returns the recent uploads of a channel or playlist (a feed holds about
 // 15 entries), in the order YouTube lists them.
+type StatusError struct {
+	SourceID string
+	Code     int
+}
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("youtube feed source=%s: status %d", e.SourceID, e.Code)
+}
+
+func (e *StatusError) Throttled() bool {
+	return e.Code == http.StatusForbidden || e.Code == http.StatusTooManyRequests || e.Code >= 500
+}
+
 func (c *Client) Feed(ctx context.Context, sourceID string) (*Feed, error) {
 	param := "channel_id"
 	switch {
@@ -145,22 +174,51 @@ func (c *Client) Feed(ctx context.Context, sourceID string) (*Feed, error) {
 	case !ValidChannelID(sourceID):
 		return nil, fmt.Errorf("youtube feed: invalid source id %q", sourceID)
 	}
-	resp, err := c.get(ctx, c.FeedBase+"?"+param+"="+url.QueryEscape(sourceID))
+	c.validMu.Lock()
+	prev, havePrev := c.valid[sourceID]
+	c.validMu.Unlock()
+	var cond map[string]string
+	if havePrev && prev.feed != nil {
+		cond = map[string]string{}
+		if prev.etag != "" {
+			cond["If-None-Match"] = prev.etag
+		}
+		if prev.lastMod != "" {
+			cond["If-Modified-Since"] = prev.lastMod
+		}
+	}
+	resp, err := c.getWith(ctx, c.FeedBase+"?"+param+"="+url.QueryEscape(sourceID), cond)
 	if err != nil {
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNotModified && havePrev && prev.feed != nil {
+		return prev.feed, nil
+	}
 	if resp.StatusCode == http.StatusNotFound {
 		return nil, ErrNotFound
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("youtube feed source=%s: status %d", sourceID, resp.StatusCode)
+		return nil, &StatusError{SourceID: sourceID, Code: resp.StatusCode}
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {
 		return nil, fmt.Errorf("youtube feed source=%s read: %w", sourceID, err)
 	}
-	return parseFeed(sourceID, body)
+	feed, err := parseFeed(sourceID, body)
+	if err != nil {
+		return nil, err
+	}
+	etag, lastMod := resp.Header.Get("ETag"), resp.Header.Get("Last-Modified")
+	if etag != "" || lastMod != "" {
+		c.validMu.Lock()
+		if c.valid == nil {
+			c.valid = map[string]feedValidator{}
+		}
+		c.valid[sourceID] = feedValidator{etag: etag, lastMod: lastMod, feed: feed}
+		c.validMu.Unlock()
+	}
+	return feed, nil
 }
 
 func parseFeed(sourceID string, body []byte) (*Feed, error) {

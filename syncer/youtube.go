@@ -543,6 +543,7 @@ func (s *Syncer) RunYouTube(ctx context.Context) {
 }
 
 const youtubeTransientAlertAfter = 3
+const youtubeThrottledAlertAfter = 4
 
 func youtubeTransient(err error) bool {
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -571,7 +572,17 @@ func (s *Syncer) logYouTubePollFailure(id int64, name string, err error) {
 	logger.Warn("SYNC youtube poll show=%d %q timed out, will retry next poll: %v", id, name, err)
 }
 
+func (s *Syncer) youtubeThrottleHit(name string, err error) {
+	_, until := s.ytTripThrottle()
+	logger.Persistent("tvt.youtube.throttled", youtubeThrottledAlertAfter, 24*time.Hour,
+		"SYNC youtube throttled by YouTube on show %q, all polling paused until %s: %v", name, until.Format(time.RFC3339), err)
+}
+
 func (s *Syncer) pollYouTube(ctx context.Context) {
+	if s.ytThrottled() {
+		logger.Info("SYNC youtube poll skipped, YouTube throttle cooldown active")
+		return
+	}
 	adoptions, err := s.Store.FollowedAdoptions()
 	if err != nil {
 		logger.Error("SYNC youtube list adoptions: %v", err)
@@ -595,6 +606,14 @@ func (s *Syncer) pollYouTube(ctx context.Context) {
 		if _, _, err := s.SyncYouTubeShow(ctx, y.TMDBID); err == nil {
 			delete(s.ytFails, y.ID)
 		} else {
+			var se *youtube.StatusError
+			if errors.As(err, &se) && se.Throttled() {
+				s.youtubeThrottleHit(y.Name, err)
+				if e := s.Store.RecordSyncError(y.TMDBID, trunc(err.Error(), 300)); e != nil {
+					logger.Error("SYNC %v", e)
+				}
+				return
+			}
 			s.logYouTubePollFailure(y.ID, y.Name, err)
 			if e := s.Store.RecordSyncError(y.TMDBID, trunc(err.Error(), 300)); e != nil {
 				logger.Error("SYNC %v", e)
@@ -606,4 +625,6 @@ func (s *Syncer) pollYouTube(ctx context.Context) {
 		case <-time.After(youtubePause):
 		}
 	}
+	s.ytClearThrottle()
+	logger.ResetPersistent("tvt.youtube.throttled")
 }

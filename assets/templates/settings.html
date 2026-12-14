@@ -110,7 +110,7 @@
     <label>{{.T "settings.email_new"}}<input type="email" name="email" autocomplete="email" required></label>
     {{if .User.TOTPEnabled}}<label>{{.T "tfa_code"}}<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" required></label>{{end}}
     <p class="form-error" role="alert" hidden></p>
-    <div class="modal-actions"><button class="btn ghost" type="button" data-modal-close>{{.T "settings.cancel"}}</button><button class="btn" type="submit">{{.T "settings.email_change_btn"}}</button></div>
+    <div class="modal-actions"><button class="btn-icon-only btn ghost" type="button" data-modal-close aria-label="{{.T "settings.cancel"}}" title="{{.T "settings.cancel"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-x"></use></svg></button><button class="btn" type="submit">{{.T "settings.email_change_btn"}}</button></div>
   </form>
 </dialog>
 
@@ -120,7 +120,7 @@
     <p class="muted">{{.T "settings.add_email_hint"}}</p>
     <label>{{.T "auth.email"}}<input type="email" name="email" autocomplete="email" required></label>
     <p class="form-error" role="alert" hidden></p>
-    <div class="modal-actions"><button class="btn ghost" type="button" data-modal-close>{{.T "settings.cancel"}}</button><button class="btn" type="submit">{{.T "settings.add_email"}}</button></div>
+    <div class="modal-actions"><button class="btn-icon-only btn ghost" type="button" data-modal-close aria-label="{{.T "settings.cancel"}}" title="{{.T "settings.cancel"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-x"></use></svg></button><button class="btn" type="submit">{{.T "settings.add_email"}}</button></div>
   </form>
 </dialog>
 
@@ -130,7 +130,7 @@
     {{if .User.TOTPEnabled}}<label>{{.T "tfa_code"}}<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code"></label>{{end}}
     <label>{{.T "settings.new_password"}}<input type="password" name="new" autocomplete="new-password" minlength="8" maxlength="72" data-pw-rules required></label>
     <p class="form-error" role="alert" hidden></p>
-    <div class="modal-actions"><button class="btn ghost" type="button" data-modal-close>{{.T "settings.cancel"}}</button><button class="btn" type="submit">{{.T "settings.save"}}</button></div>
+    <div class="modal-actions"><button class="btn-icon-only btn ghost" type="button" data-modal-close aria-label="{{.T "settings.cancel"}}" title="{{.T "settings.cancel"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-x"></use></svg></button><button class="btn-icon-only" type="submit" aria-label="{{.T "settings.save"}}" title="{{.T "settings.save"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-check"></use></svg></button></div>
   </form>
 </dialog>
 
@@ -143,7 +143,7 @@
     <form class="stack" id="twofa-confirm">
       <label>{{.T "tfa_code"}}<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" required></label>
       <p class="form-error" role="alert" hidden></p>
-      <div class="modal-actions"><button class="btn ghost" type="button" data-modal-close>{{.T "settings.cancel"}}</button><button class="btn" type="submit">{{.T "settings.twofa_confirm"}}</button></div>
+      <div class="modal-actions"><button class="btn-icon-only btn ghost" type="button" data-modal-close aria-label="{{.T "settings.cancel"}}" title="{{.T "settings.cancel"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-x"></use></svg></button><button class="btn-icon-only" type="submit" aria-label="{{.T "settings.twofa_confirm"}}" title="{{.T "settings.twofa_confirm"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-check"></use></svg></button></div>
     </form>
   </div>
 </dialog>
@@ -161,7 +161,7 @@
     {{if .User.HasPassword}}<label>{{.T "auth.password"}}<input type="password" name="password" autocomplete="current-password" required></label>{{end}}
     {{if .User.TOTPEnabled}}<label>{{.T "tfa_code"}}<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" required></label>{{end}}
     <p class="form-error" role="alert" hidden></p>
-    <div class="modal-actions"><button class="btn ghost" type="button" data-modal-close>{{.T "settings.cancel"}}</button><button class="btn" type="submit">{{.T "settings.tfa_prefs_save"}}</button></div>
+    <div class="modal-actions"><button class="btn-icon-only btn ghost" type="button" data-modal-close aria-label="{{.T "settings.cancel"}}" title="{{.T "settings.cancel"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-x"></use></svg></button><button class="btn-icon-only" type="submit" aria-label="{{.T "settings.tfa_prefs_save"}}" title="{{.T "settings.tfa_prefs_save"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-check"></use></svg></button></div>
   </form>
 </dialog>
 
@@ -171,7 +171,7 @@
     {{if .User.HasPassword}}<label>{{.T "auth.password"}}<input type="password" name="password" autocomplete="current-password" required></label>{{end}}
     <label>{{.T "tfa_code"}}<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" required></label>
     <p class="form-error" role="alert" hidden></p>
-    <div class="modal-actions"><button class="btn ghost" type="button" data-modal-close>{{.T "settings.cancel"}}</button><button class="btn danger" type="submit">{{.T "settings.disable"}}</button></div>
+    <div class="modal-actions"><button class="btn-icon-only btn ghost" type="button" data-modal-close aria-label="{{.T "settings.cancel"}}" title="{{.T "settings.cancel"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-x"></use></svg></button><button class="btn danger" type="submit">{{.T "settings.disable"}}</button></div>
   </form>
 </dialog>
 
@@ -180,7 +180,7 @@
     <h2 id="m-recovery-regen-t">{{.T "settings.recovery_regen"}}</h2>
     <label>{{.T "settings.recovery_regen_label"}}<input type="text" name="code" inputmode="numeric" autocomplete="one-time-code" required></label>
     <p class="form-error" role="alert" hidden></p>
-    <div class="modal-actions"><button class="btn ghost" type="button" data-modal-close>{{.T "settings.cancel"}}</button><button class="btn" type="submit">{{.T "settings.recovery_regen"}}</button></div>
+    <div class="modal-actions"><button class="btn-icon-only btn ghost" type="button" data-modal-close aria-label="{{.T "settings.cancel"}}" title="{{.T "settings.cancel"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-x"></use></svg></button><button class="btn" type="submit">{{.T "settings.recovery_regen"}}</button></div>
   </form>
 </dialog>
 
@@ -189,7 +189,7 @@
     <h2 id="m-recovery-t">{{.T "settings.recovery_title"}}</h2>
     <p class="notice">{{.T "settings.recovery_save"}}</p>
     <pre id="recovery-codes" class="codes"></pre>
-    <div class="modal-actions"><button class="btn ghost" type="button" id="recovery-copy">{{.T "settings.copy"}}</button><button class="btn" type="button" id="recovery-done">{{.T "settings.done"}}</button></div>
+    <div class="modal-actions"><button class="btn ghost" type="button" id="recovery-copy">{{.T "settings.copy"}}</button><button class="btn-icon-only" type="button" id="recovery-done" aria-label="{{.T "settings.done"}}" title="{{.T "settings.done"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-check"></use></svg></button></div>
   </div>
 </dialog>
 
@@ -208,7 +208,7 @@
       <p class="muted">{{.T "settings.comments_hint_anon"}}</p>
     </div>
     <p class="form-error" role="alert" hidden></p>
-    <div class="modal-actions"><button class="btn ghost" type="button" data-modal-close>{{.T "settings.cancel"}}</button><button class="btn danger" type="submit">{{.T "settings.delete"}}</button></div>
+    <div class="modal-actions"><button class="btn-icon-only btn ghost" type="button" data-modal-close aria-label="{{.T "settings.cancel"}}" title="{{.T "settings.cancel"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-x"></use></svg></button><button class="btn-icon-only" type="submit" aria-label="{{.T "settings.delete"}}" title="{{.T "settings.delete"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-check"></use></svg></button></div>
   </form>
 </dialog>
 
@@ -227,7 +227,7 @@
       <p class="muted">{{.T "settings.comments_hint_keep"}}</p>
     </div>
     <p class="form-error" role="alert" hidden></p>
-    <div class="modal-actions"><button class="btn ghost" type="button" data-modal-close>{{.T "settings.cancel"}}</button><button class="btn danger" type="submit">{{.T "settings.deactivate"}}</button></div>
+    <div class="modal-actions"><button class="btn-icon-only btn ghost" type="button" data-modal-close aria-label="{{.T "settings.cancel"}}" title="{{.T "settings.cancel"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-x"></use></svg></button><button class="btn danger" type="submit">{{.T "settings.deactivate"}}</button></div>
   </form>
 </dialog>
 

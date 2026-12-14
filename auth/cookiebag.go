@@ -9,7 +9,7 @@ import (
 // CookieSession is the only cookie the app sets. It carries every field the
 // server needs to keep between requests, so a visitor's browser holds one
 // cookie instead of one per purpose.
-const CookieSession = "tt"
+const CookieSession = "tvt"
 
 const (
 	fieldSession  = "s"

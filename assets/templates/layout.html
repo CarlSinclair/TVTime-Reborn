@@ -98,7 +98,7 @@
     <button class="btn ghost small" type="button" id="friends-more" data-friends-more="friends" hidden>{{.T "js.feed_more"}}</button>
     <p class="muted" id="friends-none" hidden>{{.T "js.friends_none"}}</p>
     <div id="friends-outgoing-box" hidden><h3>{{.T "js.friends_sent"}}</h3><ul class="blocked" id="friends-outgoing"></ul><button class="btn ghost small" type="button" id="friends-outgoing-more" data-friends-more="outgoing" hidden>{{.T "js.feed_more"}}</button></div>
-    <div class="modal-actions"><button class="btn ghost" type="button" data-modal-close>{{.T "settings.cancel"}}</button></div>
+    <div class="modal-actions"><button class="btn-icon-only btn ghost" type="button" data-modal-close aria-label="{{.T "settings.cancel"}}" title="{{.T "settings.cancel"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-x"></use></svg></button></div>
   </div>
 </dialog>
 {{end}}
