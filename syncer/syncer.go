@@ -43,6 +43,8 @@ type Syncer struct {
 	ytMu        sync.Mutex
 	ytDates     map[string]time.Time
 	ytRetry     map[int64]*ytBackoff
+	ytDone      map[string]ytDoneFeed
+	ytIdle      map[int64]*ytIdleState
 	ytThrottle  ytBackoff
 	shorts      map[string]bool
 	feedMu      sync.Mutex

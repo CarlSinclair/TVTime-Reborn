@@ -130,6 +130,10 @@ func (s *Syncer) CheckYouTubeSource(ctx context.Context, src youtube.Source) (*Y
 // the show first when it was only seen in search. The second result is false
 // when the id is not a YouTube show at all.
 func (s *Syncer) SyncYouTubeShow(ctx context.Context, tmdbID int64) (*store.Show, bool, error) {
+	return s.syncYouTubeShow(ctx, tmdbID, nil)
+}
+
+func (s *Syncer) syncYouTubeShow(ctx context.Context, tmdbID int64, pre *youtube.Feed) (*store.Show, bool, error) {
 	if s.YouTube == nil {
 		return nil, false, errors.New("youtube sync: not configured")
 	}
@@ -151,9 +155,12 @@ func (s *Syncer) SyncYouTubeShow(ctx context.Context, tmdbID int64) (*store.Show
 		}
 		source = hit.Source
 	}
-	feed, err := s.YouTube.Feed(ctx, source)
-	if err != nil {
-		return nil, true, fmt.Errorf("youtube sync tmdb=%d source=%s: %w", tmdbID, source, err)
+	feed := pre
+	if feed == nil {
+		feed, err = s.YouTube.Feed(ctx, source)
+		if err != nil {
+			return nil, true, fmt.Errorf("youtube sync tmdb=%d source=%s: %w", tmdbID, source, err)
+		}
 	}
 	var showID int64
 	if hit != nil {
@@ -196,12 +203,14 @@ func (s *Syncer) SyncYouTubeShow(ctx context.Context, tmdbID int64) (*store.Show
 		return nil, true, err
 	}
 	var vids []store.YouTubeVideo
+	complete := true
 	for _, v := range feed.Videos {
 		if known[v.ID] {
 			continue
 		}
 		short, err := s.isShort(ctx, v.ID)
 		if err != nil {
+			complete = false
 			logger.Warn("SYNC youtube tmdb=%d video=%s short check failed, retrying next poll: %v", tmdbID, v.ID, err)
 			continue
 		}
@@ -219,6 +228,9 @@ func (s *Syncer) SyncYouTubeShow(ctx context.Context, tmdbID int64) (*store.Show
 	}
 	if !youtube.IsPlaylist(source) {
 		s.startChannelBackfill(showID, tmdbID, source)
+	}
+	if complete {
+		s.ytMarkDone(source, feed)
 	}
 	sh, err := s.Store.ShowByTMDB(tmdbID)
 	if err != nil {
@@ -544,6 +556,7 @@ func (s *Syncer) RunYouTube(ctx context.Context) {
 
 const youtubeTransientAlertAfter = 3
 const youtubeThrottledAlertAfter = 4
+const youtubeServerErrAlertAfter = 6
 
 func youtubeTransient(err error) bool {
 	if errors.Is(err, context.DeadlineExceeded) {
@@ -599,14 +612,43 @@ func (s *Syncer) pollYouTube(ctx context.Context) {
 		logger.Error("SYNC youtube list followed shows: %v", err)
 		return
 	}
+	seen5xx := false
 	for _, y := range shows {
 		if ctx.Err() != nil {
 			return
 		}
-		if _, _, err := s.SyncYouTubeShow(ctx, y.TMDBID); err == nil {
+		if !s.ytPollDue(y.ID) {
+			continue
+		}
+		feed, err := s.YouTube.Feed(ctx, y.Source)
+		if err == nil && s.ytUnchanged(y.Source, feed) {
 			delete(s.ytFails, y.ID)
+			s.ytPollResult(y.ID, false)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(youtubePause):
+			}
+			continue
+		}
+		if err == nil {
+			_, _, err = s.syncYouTubeShow(ctx, y.TMDBID, feed)
+		}
+		if err == nil {
+			delete(s.ytFails, y.ID)
+			s.ytPollResult(y.ID, true)
 		} else {
 			var se *youtube.StatusError
+			if errors.As(err, &se) && se.Code >= 500 {
+				seen5xx = true
+				until := s.ytShowFailed(y.ID)
+				logger.Persistent("tvt.youtube.feed5xx", youtubeServerErrAlertAfter, 24*time.Hour,
+					"SYNC youtube poll show=%d %q: YouTube answered %d, this channel is paused until %s: %v", y.ID, y.Name, se.Code, until.Format(time.RFC3339), err)
+				if e := s.Store.RecordSyncError(y.TMDBID, trunc(err.Error(), 300)); e != nil {
+					logger.Error("SYNC %v", e)
+				}
+				continue
+			}
 			if errors.As(err, &se) && se.Throttled() {
 				s.youtubeThrottleHit(y.Name, err)
 				if e := s.Store.RecordSyncError(y.TMDBID, trunc(err.Error(), 300)); e != nil {
@@ -627,4 +669,7 @@ func (s *Syncer) pollYouTube(ctx context.Context) {
 	}
 	s.ytClearThrottle()
 	logger.ResetPersistent("tvt.youtube.throttled")
+	if !seen5xx {
+		logger.ResetPersistent("tvt.youtube.feed5xx")
+	}
 }

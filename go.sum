@@ -14,6 +14,8 @@ github.com/CarlSinclair/csuit-libs v1.9.78 h1:IOZLHbyN3DdDKWG5yUhHyRQkkh2+ahFWdI
 github.com/CarlSinclair/csuit-libs v1.9.78/go.mod h1:VqgNV51oIwR/G0uyK6M6LmVfsTaKwxQE8yS9RUKaWdo=
 github.com/CarlSinclair/csuit-libs v1.9.89 h1:Oj7XjrMq0/XPHhz+GGqdA4V65zpd4rxtyQUkaQQhFKU=
 github.com/CarlSinclair/csuit-libs v1.9.89/go.mod h1:a4CiX5PZbrBIcz0isiiFGyDReyevvxiku5KMGbYqIPU=
+github.com/CarlSinclair/csuit-libs v1.9.96 h1:d5+zt7mqxzNhiMsIbBs95El8q2czVEAiBmCSSy4jBjk=
+github.com/CarlSinclair/csuit-libs v1.9.96/go.mod h1:a4CiX5PZbrBIcz0isiiFGyDReyevvxiku5KMGbYqIPU=
 github.com/CarlSinclair/csuit-private v1.1.55 h1:HRoaUyPgG8+NqIKeU6wWjx5WOFD8lMMv7UPv6kQr3gU=
 github.com/CarlSinclair/csuit-private v1.1.55/go.mod h1:c4Yu60G4JlEwK8b+cNtXYSP9i1smeEnEoFTzxtvXzqU=
 github.com/CarlSinclair/csuit-private v1.1.56 h1:OIkifa49oQfCAEw07yR5ac5JyGE3TqVE6yLyv187jd8=
