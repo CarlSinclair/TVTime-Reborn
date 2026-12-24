@@ -2,33 +2,28 @@ package handlers
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
-	"tvt/i18n"
-	"unicode/utf8"
 
+	"github.com/CarlSinclair/csuit-libs/pages/faq"
 	"github.com/CarlSinclair/csuit-libs/telegram"
 	"tvt/logger"
 	"tvt/store"
 )
 
 // faqFor is the FAQ the bot shows someone: the entries in their language, or
-// in the site's default language when theirs has none, or English.
-func (a *App) faqFor(lang string) []store.FAQ {
-	for _, l := range []string{lang, i18n.Fallback} {
-		list, err := a.Store.FAQList(l, true)
-		if err != nil {
-			logger.Error("TELEGRAM support faq lang=%s: %v", l, err)
-			return nil
-		}
-		if len(list) > 0 {
-			return list
-		}
+// in the nearest language that has any.
+func (a *App) faqFor(lang string) []faq.Item {
+	list, err := a.Store.FAQ().Shown(lang, true)
+	if err != nil {
+		logger.Error("TELEGRAM support faq lang=%s: %v", lang, err)
 	}
-	return nil
+	return list
 }
 
 // helpButtons are the buttons under a bot reply that is not part of a
@@ -70,9 +65,9 @@ func (a *App) faqMenu(chat, lang string) {
 }
 
 func (a *App) faqAnswer(chat, lang string, id int64) {
-	f, err := a.Store.FAQGet(id)
+	f, err := a.Store.FAQ().Find(id)
 	if err != nil || !f.Enabled {
-		if err != nil && !errors.Is(err, store.ErrNotFound) {
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			logger.Error("TELEGRAM support faq id=%d: %v", id, err)
 		}
 		a.tgSayHelp(chat, lang, "❌ "+a.tgT(lang, "tg.faq_gone", nil))
@@ -131,45 +126,22 @@ func (a *App) apiAdminFAQ(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	pos, _ := strconv.Atoi(strings.TrimSpace(strOf(in, "position")))
-	f := store.FAQ{
-		Lang: strOf(in, "lang"), Position: pos, Enabled: boolOf(in, "enabled"),
-		Question: strings.TrimSpace(strOf(in, "question")), Answer: strings.TrimSpace(strOf(in, "answer")),
+	form := url.Values{"enabled": {"0"}}
+	for _, k := range []string{"action", "id", "lang", "position", "question", "answer"} {
+		form.Set(k, strOf(in, k))
 	}
-	id, _ := strconv.ParseInt(strings.TrimSpace(strOf(in, "id")), 10, 64)
-	switch strOf(in, "action") {
-	case "add":
-		if !a.I18n.Has(f.Lang) || f.Question == "" || f.Answer == "" || utf8.RuneCountInString(f.Question) > 200 || utf8.RuneCountInString(f.Answer) > 3500 {
-			a.fail(w, r, errBadRequest)
-			return
+	for _, k := range []string{"enabled", "delete"} {
+		if boolOf(in, k) {
+			form.Set(k, "1")
 		}
-		if err := a.Store.FAQAdd(f); err != nil {
-			a.fail(w, r, err)
-			return
-		}
-	case "save":
-		if id == 0 {
-			a.fail(w, r, errBadRequest)
-			return
-		}
-		if boolOf(in, "delete") {
-			if err := a.Store.FAQDelete(id); err != nil {
-				a.fail(w, r, err)
-				return
-			}
-			break
-		}
-		if f.Question == "" || f.Answer == "" || utf8.RuneCountInString(f.Question) > 200 || utf8.RuneCountInString(f.Answer) > 3500 {
-			a.fail(w, r, errBadRequest)
-			return
-		}
-		f.ID = id
-		if err := a.Store.FAQSave(f); err != nil {
-			a.fail(w, r, err)
-			return
-		}
-	default:
-		a.fail(w, r, errBadRequest)
+	}
+	c, err := a.Store.FAQ().Change(form, a.I18n.Has)
+	if errors.Is(err, faq.ErrInvalid) {
+		logger.Warn("support faq %s id=%d refused: %v", c.Action, c.Item.ID, err)
+		err = errBadRequest
+	}
+	if err != nil {
+		a.fail(w, r, err)
 		return
 	}
 	a.okJSON(w, nil)

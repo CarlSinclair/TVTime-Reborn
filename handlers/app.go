@@ -20,7 +20,7 @@ import (
 	"github.com/CarlSinclair/csuit-libs/accountkit"
 	"github.com/CarlSinclair/csuit-libs/apikit"
 	"github.com/CarlSinclair/csuit-libs/auditlog"
-	"github.com/CarlSinclair/csuit-libs/legalpages"
+	"github.com/CarlSinclair/csuit-libs/pages"
 	"github.com/CarlSinclair/csuit-libs/telegram"
 	"tvt/appconfig"
 	"tvt/assets"
@@ -152,7 +152,7 @@ var LangNames = map[string]string{
 }
 
 func (v *View) PageLangName(code string) string {
-	return legalpages.LanguageLabel(code, v.Lang)
+	return pages.LanguageLabel(code, v.Lang)
 }
 
 func (v *View) LangName(code string) string {
@@ -408,7 +408,7 @@ func (a *App) SetMedia(m media.Store) { a.Media = m }
 func (a *App) Handler() http.Handler {
 	mux := http.NewServeMux()
 	a.routes(mux)
-	legalpages.Reserved = func(slug string) bool {
+	pages.Reserved = func(slug string) bool {
 		if slug == "privacy" {
 			return false
 		}

@@ -8,7 +8,7 @@ import (
 	"sync"
 	"tvt/i18n"
 
-	"github.com/CarlSinclair/csuit-libs/legalpages"
+	"github.com/CarlSinclair/csuit-libs/pages"
 	"tvt/logger"
 )
 
@@ -26,8 +26,8 @@ type pageCache struct {
 	customPrivacy bool
 }
 
-func (a *App) pages() legalpages.Store {
-	return legalpages.Store{DB: a.Store.DB, Table: "pages"}
+func (a *App) pages() pages.Store {
+	return pages.Store{DB: a.Store.DB, Table: "pages"}
 }
 
 func (a *App) reloadPages() {
@@ -44,7 +44,7 @@ func (a *App) reloadPages() {
 		if !p.Enabled {
 			continue
 		}
-		byLang := map[string]legalpages.Variant{}
+		byLang := map[string]pages.Variant{}
 		for _, v := range p.Variants {
 			if v.Exists && v.Enabled && v.Slug != "" {
 				slugs[v.Slug] = true
@@ -94,7 +94,7 @@ func (v *View) CustomPrivacy() bool {
 
 // resolvePage finds a page by slug and prefers the visitor's own language when
 // the page has a variant for it.
-func (a *App) resolvePage(slug, lang string) (legalpages.Resolved, bool) {
+func (a *App) resolvePage(slug, lang string) (pages.Resolved, bool) {
 	r, ok := a.pages().Resolve(slug)
 	if !ok {
 		return r, false
@@ -111,9 +111,9 @@ func (a *App) resolvePage(slug, lang string) (legalpages.Resolved, bool) {
 	return r, true
 }
 
-func (a *App) renderPage(w http.ResponseWriter, r *http.Request, p legalpages.Resolved) {
+func (a *App) renderPage(w http.ResponseWriter, r *http.Request, p pages.Resolved) {
 	a.render(w, r, "page", http.StatusOK, p.Title, map[string]any{
-		"Title": p.Title, "Body": legalpages.SafeHTML(p.Body), "ShowUpdated": p.ShowUpdated, "UpdatedAt": p.UpdatedAt,
+		"Title": p.Title, "Body": pages.SafeHTML(p.Body), "ShowUpdated": p.ShowUpdated, "UpdatedAt": p.UpdatedAt,
 	})
 }
 
@@ -132,7 +132,7 @@ func (a *App) pagePublic(w http.ResponseWriter, r *http.Request) {
 
 // pageView is a page with how many languages it still lacks.
 type pageView struct {
-	legalpages.Page
+	pages.Page
 	Missing int
 }
 
@@ -162,7 +162,7 @@ func (a *App) pagesAdminData(r *http.Request, data map[string]any) error {
 		views = append(views, pageView{Page: p, Missing: missing})
 	}
 	data["PageList"] = views
-	data["LangSuggestions"] = legalpages.LanguageSuggestions(a.langOf(nil, r))
+	data["LangSuggestions"] = pages.LanguageSuggestions(a.langOf(nil, r))
 	data["LangResolveURL"] = "/api/admin/pages/resolve-lang"
 	a.pageCache.mu.RLock()
 	data["PrivacyCustom"] = a.pageCache.customPrivacy
@@ -187,8 +187,8 @@ func strOf(in map[string]any, key string) string {
 
 // variantsFrom reads the languages a form posted fields for; a language the form
 // did not mention is left alone.
-func (a *App) variantsFrom(in map[string]any, langs []string) []legalpages.VariantInput {
-	var out []legalpages.VariantInput
+func (a *App) variantsFrom(in map[string]any, langs []string) []pages.VariantInput {
+	var out []pages.VariantInput
 	for _, l := range langs {
 		_, s1 := in["slug_"+l]
 		_, s2 := in["title_"+l]
@@ -196,7 +196,7 @@ func (a *App) variantsFrom(in map[string]any, langs []string) []legalpages.Varia
 		if !s1 && !s2 && !s3 {
 			continue
 		}
-		out = append(out, legalpages.VariantInput{
+		out = append(out, pages.VariantInput{
 			Lang: l, Slug: strOf(in, "slug_"+l), Title: strOf(in, "title_"+l), Body: strOf(in, "body_"+l),
 			Enabled: boolOf(in, "enabled_"+l), Delete: boolOf(in, "del_"+l),
 		})
@@ -205,8 +205,8 @@ func (a *App) variantsFrom(in map[string]any, langs []string) []legalpages.Varia
 }
 
 func (a *App) pageErr(err error) error {
-	var taken legalpages.ErrSlugTaken
-	var bad legalpages.ErrBadSlug
+	var taken pages.ErrSlugTaken
+	var bad pages.ErrBadSlug
 	switch {
 	case errors.As(err, &taken):
 		return apiErr{http.StatusConflict, "err.page_slug_taken"}
@@ -247,10 +247,10 @@ func (a *App) apiAdminPageLangResolve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query().Get("q")
-	code, resolved := legalpages.NormalizeLang(q)
+	code, resolved := pages.NormalizeLang(q)
 	label := ""
 	if code != "" {
-		label = legalpages.LanguageLabel(code, a.lang(w, r, admin))
+		label = pages.LanguageLabel(code, a.lang(w, r, admin))
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"code": code, "label": label, "resolved": resolved})
 }
@@ -292,15 +292,15 @@ func (a *App) apiAdminPages(w http.ResponseWriter, r *http.Request) {
 	}
 	switch strOf(in, "action") {
 	case "add":
-		lang, _ := legalpages.NormalizeLang(strOf(in, "lang"))
+		lang, _ := pages.NormalizeLang(strOf(in, "lang"))
 		if lang == "" {
 			logger.Warn("PAGES add: empty language admin=%s", actor)
 			a.fail(w, r, errBadRequest)
 			return
 		}
-		v := legalpages.VariantInput{Lang: lang, Slug: strOf(in, "slug"), Title: strOf(in, "title"), Body: strOf(in, "body"), Enabled: boolOf(in, "enabled")}
+		v := pages.VariantInput{Lang: lang, Slug: strOf(in, "slug"), Title: strOf(in, "title"), Body: strOf(in, "body"), Enabled: boolOf(in, "enabled")}
 		if !boolOf(in, "same_as_on") {
-			if _, err := store.AddPage([]legalpages.VariantInput{v}, actor); err != nil {
+			if _, err := store.AddPage([]pages.VariantInput{v}, actor); err != nil {
 				a.fail(w, r, a.pageErr(err))
 				return
 			}
@@ -319,12 +319,12 @@ func (a *App) apiAdminPages(w http.ResponseWriter, r *http.Request) {
 			}
 			found = true
 			for _, pv := range p.Variants {
-				if pv.Exists && legalpages.SameLang(pv.Lang, lang) {
+				if pv.Exists && pages.SameLang(pv.Lang, lang) {
 					a.fail(w, r, apiErr{http.StatusBadRequest, "err.page_same_as"})
 					return
 				}
 			}
-			if err := store.SavePage(p.ID, p.Enabled, p.ShowUpdated, []legalpages.VariantInput{v}, actor); err != nil {
+			if err := store.SavePage(p.ID, p.Enabled, p.ShowUpdated, []pages.VariantInput{v}, actor); err != nil {
 				a.fail(w, r, a.pageErr(err))
 				return
 			}
@@ -368,14 +368,14 @@ func (a *App) apiAdminPages(w http.ResponseWriter, r *http.Request) {
 			a.fail(w, r, errBadRequest)
 			return
 		}
-		var vars []legalpages.VariantInput
+		var vars []pages.VariantInput
 		for _, l := range a.I18n.Langs() {
 			slug := "privacy"
 			if l != "en" {
 				slug = "privacy-" + l
 			}
 			title, body := a.privacyDefault(l)
-			vars = append(vars, legalpages.VariantInput{Lang: l, Slug: slug, Title: title, Body: body, Enabled: true})
+			vars = append(vars, pages.VariantInput{Lang: l, Slug: slug, Title: title, Body: body, Enabled: true})
 		}
 		if _, err := store.AddPage(vars, actor); err != nil {
 			a.fail(w, r, a.pageErr(err))

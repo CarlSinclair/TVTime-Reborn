@@ -89,7 +89,7 @@ func (a *App) telegramResolve(chatID int64, who telegram.LoginIdentity) ([]int64
 		return []int64{u.ID}, nil
 	case errors.Is(err, store.ErrNotFound):
 		if a.signupsClosed() {
-			a.audit(nil, "AUTH telegram_refused uid=0 tg=%d", chatID)
+			logger.Info("AUTH telegram sign-up refused, sign-ups are closed tg=%d", chatID)
 			return nil, nil
 		}
 		lang := who.Lang
@@ -121,9 +121,6 @@ func (a *App) telegramLoginHTTP() telegram.LoginHTTPConfig {
 		},
 		LogSignIn: func(r *http.Request, s telegram.LoginSubject) {
 			a.audit(r, "AUTH telegram_login uid=%d", s.ID)
-		},
-		Temp2FAToken: func(userID int64) (string, error) {
-			return "", errors.New("two-factor sign-in is not used for Telegram sign-in here")
 		},
 		Finalize: func(w http.ResponseWriter, r *http.Request, s telegram.LoginSubject) {
 			u, ok := s.Payload.(*store.User)

@@ -260,7 +260,7 @@ func TestSupportBotOffersTheFAQAndAlwaysAWayToAHuman(t *testing.T) {
 	if code, _ := boss.post("/api/admin/faq", map[string]any{"action": "save", "id": "1", "delete": true}); code != 200 {
 		t.Fatalf("delete a question: %d", code)
 	}
-	if list, _ := e.store.FAQList("", false); len(list) != 0 {
+	if list, _ := e.store.FAQ().All(); len(list) != 0 {
 		t.Fatalf("the question is gone: %+v", list)
 	}
 }

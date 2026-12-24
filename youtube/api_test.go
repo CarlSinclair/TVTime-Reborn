@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAPIPlaylistVideosPagesAndDates(t *testing.T) {
@@ -66,5 +67,55 @@ func TestAPIErrorsAreTypedAndNeverLeakTheKey(t *testing.T) {
 	}
 	if _, _, err := NewAPI("").PlaylistVideos(context.Background(), "UUabcdefghijklmnopqrstuv"); err == nil {
 		t.Fatalf("no key, no request")
+	}
+}
+
+func TestAPIRecentMatchesFeedShape(t *testing.T) {
+	var list, size string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		list, size = r.URL.Query().Get("playlistId"), r.URL.Query().Get("maxResults")
+		w.Write([]byte(`{"nextPageToken":"more","items":[
+			{"snippet":{"title":"Old"},"contentDetails":{"videoId":"AAAAAAAAAAA","videoPublishedAt":"2024-03-01T10:00:00Z"}},
+			{"snippet":{"title":"Private video"},"contentDetails":{"videoId":"BBBBBBBBBBB"}},
+			{"snippet":{"title":"New","description":"d"},"contentDetails":{"videoId":"CCCCCCCCCCC","videoPublishedAt":"2024-04-01T10:00:00Z"}}]}`))
+	}))
+	defer srv.Close()
+	api := NewAPI("secret-key")
+	api.Base = srv.URL
+	f, err := api.Recent(context.Background(), "UC4QZ_LsYcvcq7qOsOhpAX4A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if list != "UU4QZ_LsYcvcq7qOsOhpAX4A" || size != "15" {
+		t.Fatalf("one page of the uploads playlist expected, got list=%s size=%s", list, size)
+	}
+	if len(f.Videos) != 2 || f.Videos[0].ID != "CCCCCCCCCCC" || f.Videos[0].Description != "d" {
+		t.Fatalf("dated videos newest first expected: %+v", f.Videos)
+	}
+}
+
+func TestFeedRetriesServerErrorsOnly(t *testing.T) {
+	calls, bad, code := 0, 1, http.StatusServiceUnavailable
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls <= bad {
+			w.WriteHeader(code)
+			return
+		}
+		w.Write([]byte(sampleFeed))
+	}))
+	defer srv.Close()
+	c := New()
+	c.FeedBase, c.FeedRetry = srv.URL, []time.Duration{0, 0}
+	if _, err := c.Feed(context.Background(), "UC4QZ_LsYcvcq7qOsOhpAX4A"); err != nil || calls != 2 {
+		t.Fatalf("a 503 is retried: calls=%d err=%v", calls, err)
+	}
+	calls, bad = 0, 10
+	if _, err := c.Feed(context.Background(), "UC4QZ_LsYcvcq7qOsOhpAX4A"); err == nil || calls != 3 {
+		t.Fatalf("retries are bounded: calls=%d err=%v", calls, err)
+	}
+	calls, code = 0, http.StatusTooManyRequests
+	if _, err := c.Feed(context.Background(), "UC4QZ_LsYcvcq7qOsOhpAX4A"); err == nil || calls != 1 {
+		t.Fatalf("a 429 is not retried: calls=%d err=%v", calls, err)
 	}
 }

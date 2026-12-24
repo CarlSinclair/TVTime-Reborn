@@ -37,7 +37,7 @@ func TestIdleBackoffGrowsAndResets(t *testing.T) {
 func TestUnchangedSkipsOnlySameFeedWithinRefresh(t *testing.T) {
 	now := time.Unix(1000, 0)
 	s := &Syncer{Now: func() time.Time { return now }}
-	f := &youtube.Feed{}
+	f := &youtube.Feed{Videos: []youtube.Video{{ID: "a"}, {ID: "b"}}}
 	if s.ytUnchanged("UC1", f) {
 		t.Fatal("nothing processed yet")
 	}
@@ -45,8 +45,11 @@ func TestUnchangedSkipsOnlySameFeedWithinRefresh(t *testing.T) {
 	if !s.ytUnchanged("UC1", f) {
 		t.Fatal("same feed must be skipped")
 	}
-	if s.ytUnchanged("UC1", &youtube.Feed{}) {
-		t.Fatal("a new feed must be processed")
+	if !s.ytUnchanged("UC1", &youtube.Feed{Videos: []youtube.Video{{ID: "a"}, {ID: "b"}}}) {
+		t.Fatal("a freshly parsed feed with the same videos must be skipped")
+	}
+	if s.ytUnchanged("UC1", &youtube.Feed{Videos: []youtube.Video{{ID: "c"}, {ID: "a"}}}) {
+		t.Fatal("a new video must be processed")
 	}
 	now = now.Add(youtubeFullRefresh + time.Minute)
 	if s.ytUnchanged("UC1", f) {

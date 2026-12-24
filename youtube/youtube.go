@@ -84,6 +84,7 @@ type Client struct {
 	valid        map[string]feedValidator
 	HTTP         *http.Client
 	FeedBase     string
+	FeedRetry    []time.Duration
 	SearchBase   string
 	WatchBase    string
 	PlayerBase   string
@@ -98,6 +99,7 @@ func New() *Client {
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
 		FeedBase:     "https://www.youtube.com/feeds/videos.xml",
+		FeedRetry:    []time.Duration{time.Second, 3 * time.Second},
 		SearchBase:   "https://www.youtube.com/results",
 		WatchBase:    "https://www.youtube.com",
 		PlayerBase:   "https://www.youtube.com/youtubei/v1/player",
@@ -151,8 +153,6 @@ type atomFeed struct {
 	} `xml:"entry"`
 }
 
-// Feed returns the recent uploads of a channel or playlist (a feed holds about
-// 15 entries), in the order YouTube lists them.
 type StatusError struct {
 	SourceID string
 	Code     int
@@ -166,7 +166,26 @@ func (e *StatusError) Throttled() bool {
 	return e.Code == http.StatusForbidden || e.Code == http.StatusTooManyRequests || e.Code >= 500
 }
 
+// Feed returns the recent uploads of a channel or playlist (a feed holds about
+// 15 entries), in the order YouTube lists them. YouTube's feed servers answer
+// 5xx at random for feeds that are fine a second later, so those are retried
+// after each FeedRetry wait before the error is returned.
 func (c *Client) Feed(ctx context.Context, sourceID string) (*Feed, error) {
+	for try := 0; ; try++ {
+		feed, err := c.feedOnce(ctx, sourceID)
+		var se *StatusError
+		if err == nil || try >= len(c.FeedRetry) || !errors.As(err, &se) || se.Code < 500 {
+			return feed, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(c.FeedRetry[try]):
+		}
+	}
+}
+
+func (c *Client) feedOnce(ctx context.Context, sourceID string) (*Feed, error) {
 	param := "channel_id"
 	switch {
 	case IsPlaylist(sourceID):

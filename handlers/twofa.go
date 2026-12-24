@@ -202,7 +202,7 @@ func (a *App) twoFAStepHost() twofa.StepHost[*store.User] {
 			}
 			return a.sendTwoFAEmailLink(r, s.User)
 		},
-		Complete: func(w http.ResponseWriter, r *http.Request, s *twofa.Step[*store.User]) (string, string) {
+		Complete: func(w http.ResponseWriter, r *http.Request, s *twofa.Step[*store.User], _ twofa.Method) (string, string) {
 			a.Auth.ClearMFA(w)
 			if err := a.Auth.StartSessionFor(w, r, s.UserID); err != nil {
 				logger.Error("AUTH 2fa_step start session uid=%d: %v", s.UserID, err)

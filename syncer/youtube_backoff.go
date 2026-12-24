@@ -8,6 +8,7 @@ import (
 const (
 	youtubeBackoffMin  = 10 * time.Minute
 	youtubeBackoffMax  = 24 * time.Hour
+	youtubeFeedBackoff = time.Hour
 	youtubeThrottleMin = 30 * time.Minute
 	youtubeThrottleMax = 6 * time.Hour
 	youtubeDateGap     = 500 * time.Millisecond
@@ -67,7 +68,7 @@ func (s *Syncer) ytClearThrottle() {
 	s.ytThrottle = ytBackoff{}
 }
 
-func (s *Syncer) ytShowFailed(showID int64) time.Time {
+func (s *Syncer) ytShowFailed(showID int64, max time.Duration) time.Time {
 	s.ytMu.Lock()
 	defer s.ytMu.Unlock()
 	if s.ytRetry == nil {
@@ -78,7 +79,7 @@ func (s *Syncer) ytShowFailed(showID int64) time.Time {
 		b = &ytBackoff{}
 		s.ytRetry[showID] = b
 	}
-	b.fail(s.now(), youtubeBackoffMin, youtubeBackoffMax)
+	b.fail(s.now(), youtubeBackoffMin, max)
 	return b.until
 }
 

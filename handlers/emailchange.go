@@ -83,7 +83,6 @@ func (a *App) apiChangeEmail(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	a.audit(r, "ACCOUNT email_change_requested uid=%d", u.ID)
 	if u.Email != "" {
 		a.Notif.Send(u.ID, "email_change_requested", "/settings?tab=account", map[string]any{"email": maskEmail(p.NewEmail)})
 	}

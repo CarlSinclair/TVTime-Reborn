@@ -5,7 +5,7 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
-	github.com/CarlSinclair/csuit-libs v1.9.96
+	github.com/CarlSinclair/csuit-libs v1.9.102
 	github.com/dop251/goja v0.0.0-20261012212121-0c308c5ed11b
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/google/uuid v1.6.0
@@ -20,7 +20,7 @@ require (
 )
 
 require (
-	github.com/CarlSinclair/csuit-private v1.1.60 // indirect
+	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/alicebob/miniredis/v2 v2.37.0 // indirect
 	github.com/boombuler/barcode v1.0.1 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect

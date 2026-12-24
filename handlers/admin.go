@@ -444,7 +444,7 @@ func (a *App) pageAdmin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case "faq":
-		list, err := a.Store.FAQList("", false)
+		list, err := a.Store.FAQ().All()
 		if err != nil {
 			fail("faq", err)
 			return

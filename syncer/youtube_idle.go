@@ -8,7 +8,8 @@ import (
 
 const (
 	youtubeIdleMin     = 5 * time.Minute
-	youtubeIdleMax     = 30 * time.Minute
+	youtubeIdleMax     = 15 * time.Minute // YouTube caches a feed for 15 minutes
+	youtubePollSlack   = 30 * time.Second
 	youtubeFullRefresh = 6 * time.Hour
 )
 
@@ -31,21 +32,39 @@ func (s *Syncer) ytMarkDone(source string, feed *youtube.Feed) {
 	s.ytDone[source] = ytDoneFeed{feed: feed, at: s.now()}
 }
 
+// ytUnchanged reports whether every video of feed was already handled. It
+// compares ids because YouTube sends no ETag or Last-Modified with a feed, so
+// each poll parses a new Feed even when nothing changed.
 func (s *Syncer) ytUnchanged(source string, feed *youtube.Feed) bool {
 	s.ytMu.Lock()
 	defer s.ytMu.Unlock()
 	d, ok := s.ytDone[source]
-	return ok && d.feed == feed && s.now().Sub(d.at) < youtubeFullRefresh
+	if !ok || s.now().Sub(d.at) >= youtubeFullRefresh {
+		return false
+	}
+	done := make(map[string]bool, len(d.feed.Videos))
+	for _, v := range d.feed.Videos {
+		done[v.ID] = true
+	}
+	for _, v := range feed.Videos {
+		if !done[v.ID] {
+			return false
+		}
+	}
+	return true
 }
 
+// ytPollDue allows youtubePollSlack so a wait that ends moments after a poll
+// starts does not cost the show a whole extra poll interval.
 func (s *Syncer) ytPollDue(showID int64) bool {
 	s.ytMu.Lock()
 	defer s.ytMu.Unlock()
-	if r, ok := s.ytRetry[showID]; ok && s.now().Before(r.until) {
+	now := s.now().Add(youtubePollSlack)
+	if r, ok := s.ytRetry[showID]; ok && now.Before(r.until) {
 		return false
 	}
 	st, ok := s.ytIdle[showID]
-	return !ok || !s.now().Before(st.next)
+	return !ok || !now.Before(st.next)
 }
 
 func (s *Syncer) ytPollResult(showID int64, changed bool) {

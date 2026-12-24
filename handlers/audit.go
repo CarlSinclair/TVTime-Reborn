@@ -95,8 +95,8 @@ func (a *App) auditPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	o := a.auditOptions(r, a.lang(w, r, auth.UserFrom(r.Context())))
-	if r.URL.Query().Get("format") == "csv" {
-		a.auditLog.ServeCSV(w, r, o)
+	if r.URL.Query().Get("format") != "" {
+		a.auditLog.ServeExport(w, r, o)
 		return
 	}
 	v := a.auditLog.Page(r, o)

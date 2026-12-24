@@ -69,6 +69,22 @@ func (s *Syncer) readFeed(ctx context.Context, source string) (*youtube.Feed, er
 	return feed, nil
 }
 
+// recentVideos reads the feed of a show that already exists, and falls back to
+// the Data API when the feed cannot be read. A feed read through the API has no
+// title, so it cannot be used to create a show.
+func (s *Syncer) recentVideos(ctx context.Context, source string) (*youtube.Feed, error) {
+	feed, err := s.YouTube.Feed(ctx, source)
+	if err == nil || s.YouTubeAPI == nil || ctx.Err() != nil || errors.Is(err, youtube.ErrNotFound) {
+		return feed, err
+	}
+	feed, apiErr := s.YouTubeAPI.Recent(ctx, source)
+	if apiErr != nil {
+		return nil, fmt.Errorf("%w; api fallback: %w", err, apiErr)
+	}
+	logger.Info("SYNC youtube source=%s read through the API, the feed failed: %v", source, err)
+	return feed, nil
+}
+
 // CheckYouTubeSource verifies a search result and gives it a catalog id. The
 // result must have a readable feed with uploads whose title agrees with the
 // result's, so what is listed is what following it would really deliver. The id
@@ -157,7 +173,11 @@ func (s *Syncer) syncYouTubeShow(ctx context.Context, tmdbID int64, pre *youtube
 	}
 	feed := pre
 	if feed == nil {
-		feed, err = s.YouTube.Feed(ctx, source)
+		if hit == nil {
+			feed, err = s.recentVideos(ctx, source)
+		} else {
+			feed, err = s.YouTube.Feed(ctx, source)
+		}
 		if err != nil {
 			return nil, true, fmt.Errorf("youtube sync tmdb=%d source=%s: %w", tmdbID, source, err)
 		}
@@ -328,7 +348,7 @@ func (s *Syncer) startChannelBackfill(showID int64, tmdbID int64, source string)
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Hour)
 		defer cancel()
 		if _, err := s.BackfillYouTubeChannel(ctx, showID, source); err != nil {
-			until := s.ytShowFailed(showID)
+			until := s.ytShowFailed(showID, youtubeBackoffMax)
 			logger.Error("SYNC youtube background backfill show=%d source=%s, next try after %s: %v", showID, source, until.Format(time.RFC3339), err)
 			if e := s.Store.RecordSyncError(tmdbID, trunc("backfill: "+err.Error(), 300)); e != nil {
 				logger.Error("SYNC %v", e)
@@ -556,6 +576,9 @@ func (s *Syncer) RunYouTube(ctx context.Context) {
 
 const youtubeTransientAlertAfter = 3
 const youtubeThrottledAlertAfter = 4
+
+// youtubeServerErrAlertAfter is how many polls in a row one show must fail, by
+// feed and by API, before an alert: about 3 hours with the backoff between them.
 const youtubeServerErrAlertAfter = 6
 
 func youtubeTransient(err error) bool {
@@ -574,10 +597,6 @@ func (s *Syncer) logYouTubePollFailure(id int64, name string, err error) {
 		logger.Error("SYNC youtube poll show=%d %q: %v", id, name, err)
 		return
 	}
-	if s.ytFails == nil {
-		s.ytFails = map[int64]int{}
-	}
-	s.ytFails[id]++
 	if n := s.ytFails[id]; n >= youtubeTransientAlertAfter {
 		logger.Error("SYNC youtube poll show=%d %q failed %d polls in a row: %v", id, name, n, err)
 		return
@@ -612,7 +631,6 @@ func (s *Syncer) pollYouTube(ctx context.Context) {
 		logger.Error("SYNC youtube list followed shows: %v", err)
 		return
 	}
-	seen5xx := false
 	for _, y := range shows {
 		if ctx.Err() != nil {
 			return
@@ -620,9 +638,9 @@ func (s *Syncer) pollYouTube(ctx context.Context) {
 		if !s.ytPollDue(y.ID) {
 			continue
 		}
-		feed, err := s.YouTube.Feed(ctx, y.Source)
-		if err == nil && s.ytUnchanged(y.Source, feed) {
-			delete(s.ytFails, y.ID)
+		feed, err := s.recentVideos(ctx, y.Source)
+		// After a failure the show gets a full pass, which clears its sync error.
+		if err == nil && s.ytFails[y.ID] == 0 && s.ytUnchanged(y.Source, feed) {
 			s.ytPollResult(y.ID, false)
 			select {
 			case <-ctx.Done():
@@ -638,25 +656,29 @@ func (s *Syncer) pollYouTube(ctx context.Context) {
 			delete(s.ytFails, y.ID)
 			s.ytPollResult(y.ID, true)
 		} else {
-			var se *youtube.StatusError
-			if errors.As(err, &se) && se.Code >= 500 {
-				seen5xx = true
-				until := s.ytShowFailed(y.ID)
-				logger.Persistent("tvt.youtube.feed5xx", youtubeServerErrAlertAfter, 24*time.Hour,
-					"SYNC youtube poll show=%d %q: YouTube answered %d, this channel is paused until %s: %v", y.ID, y.Name, se.Code, until.Format(time.RFC3339), err)
-				if e := s.Store.RecordSyncError(y.TMDBID, trunc(err.Error(), 300)); e != nil {
-					logger.Error("SYNC %v", e)
-				}
-				continue
+			if s.ytFails == nil {
+				s.ytFails = map[int64]int{}
 			}
-			if errors.As(err, &se) && se.Throttled() {
+			s.ytFails[y.ID]++
+			var se *youtube.StatusError
+			switch {
+			case errors.As(err, &se) && se.Code >= 500:
+				until := s.ytShowFailed(y.ID, youtubeFeedBackoff)
+				if n := s.ytFails[y.ID]; n >= youtubeServerErrAlertAfter {
+					logger.Persistent("tvt.youtube.feed5xx", 1, 24*time.Hour,
+						"SYNC youtube poll show=%d %q failed %d polls in a row with a YouTube server error (%d), next try after %s: %v", y.ID, y.Name, n, se.Code, until.Format(time.RFC3339), err)
+				} else {
+					logger.Warn("SYNC youtube poll show=%d %q: YouTube server error %d, next try after %s: %v", y.ID, y.Name, se.Code, until.Format(time.RFC3339), err)
+				}
+			case errors.As(err, &se) && se.Throttled():
 				s.youtubeThrottleHit(y.Name, err)
 				if e := s.Store.RecordSyncError(y.TMDBID, trunc(err.Error(), 300)); e != nil {
 					logger.Error("SYNC %v", e)
 				}
 				return
+			default:
+				s.logYouTubePollFailure(y.ID, y.Name, err)
 			}
-			s.logYouTubePollFailure(y.ID, y.Name, err)
 			if e := s.Store.RecordSyncError(y.TMDBID, trunc(err.Error(), 300)); e != nil {
 				logger.Error("SYNC %v", e)
 			}
@@ -669,7 +691,10 @@ func (s *Syncer) pollYouTube(ctx context.Context) {
 	}
 	s.ytClearThrottle()
 	logger.ResetPersistent("tvt.youtube.throttled")
-	if !seen5xx {
-		logger.ResetPersistent("tvt.youtube.feed5xx")
+	for _, y := range shows {
+		if s.ytFails[y.ID] >= youtubeServerErrAlertAfter {
+			return
+		}
 	}
+	logger.ResetPersistent("tvt.youtube.feed5xx")
 }

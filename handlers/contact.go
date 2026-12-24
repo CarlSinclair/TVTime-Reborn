@@ -7,7 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/CarlSinclair/csuit-libs/legalpages"
+	"github.com/CarlSinclair/csuit-libs/pages"
 	"tvt/auth"
 	"tvt/logger"
 )
@@ -42,7 +42,7 @@ func (a *App) contactEmailFor(lang string) string {
 // valid slug. A new locale gets its own address by filling in that key.
 func (a *App) contactSlug(lang string) string {
 	slug := strings.ToLower(strings.TrimSpace(a.I18n.T(lang, "contact.slug")))
-	if !legalpages.SlugRe.MatchString(slug) {
+	if !pages.SlugRe.MatchString(slug) {
 		return "contact"
 	}
 	return slug

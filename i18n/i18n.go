@@ -13,6 +13,7 @@ import (
 
 	"github.com/CarlSinclair/csuit-libs/accountkit"
 	"github.com/CarlSinclair/csuit-libs/auditlog"
+	"github.com/CarlSinclair/csuit-libs/exportkit"
 	"github.com/CarlSinclair/csuit-libs/i18nkit"
 	"github.com/CarlSinclair/csuit-libs/twofa"
 )
@@ -137,4 +138,4 @@ func (b *Bundle) TN(lang, key string, vars map[string]string) string {
 	return strings.NewReplacer(pairs...).Replace(s)
 }
 
-var sharedStrings = i18nkit.MergeShared(twofa.SharedStrings, authkit.StayStrings, auditlog.SharedStrings, accountkit.SharedStrings)
+var sharedStrings = i18nkit.MergeShared(twofa.SharedStrings, authkit.StayStrings, auditlog.SharedStrings, accountkit.SharedStrings, exportkit.SharedStrings)
