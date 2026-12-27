@@ -563,6 +563,7 @@
         clearInterval(tgPoll);
         return;
       }
+      if (document.hidden) return;
       try {
         const st = await api("/api/account/telegram/status", null, "GET");
         if (st.chat_linked) {
@@ -2022,6 +2023,7 @@
             toast(t("telegram_failed"), "error");
             return;
           }
+          if (document.hidden) return;
           try {
             const res = await fetch("/auth/telegram/poll?t=" + encodeURIComponent(start.token), {
               headers: { "X-Login-Secret": start.secret },

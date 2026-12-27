@@ -20,11 +20,15 @@ var (
 	ErrChallengeExpired   = errors.New("passkey challenge expired")
 )
 
+// appCert is the fingerprint of the certificate the published Android app is signed with.
+const appCert = "A1:4B:DE:12:8D:39:C1:E1:1D:7A:7B:9F:17:C3:C2:3F:90:2F:1A:BA:6E:B6:D2:70:93:3F:59:2C:1C:D1:36:1A"
+
 func newPasskeys(db func() *sql.DB, sessions *session.Manager) *passkeys.Service {
 	return &passkeys.Service{
 		Challenges: &passkeys.MemoryChallenges{},
 		DB:         db,
 		Dialect:    passkeys.SQLite,
+		Apps:       []passkeys.App{{Package: "com.tvtreborn.app", Cert: appCert}},
 		Revoke:     func(ctx context.Context, userID int64, sid string) error { return sessions.Revoke(ctx, userID, sid) },
 	}
 }

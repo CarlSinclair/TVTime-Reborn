@@ -14,8 +14,18 @@ class TvtApplication : Application() {
                 hostPrefix = "https://",
                 hostSuffix = ".carl-sinclair.com",
                 pushChannelName = getString(R.string.push_channel),
-                youTubeSync = true,
+                bottomNavPaths = listOf("/", "/shows", "/calendar"),
                 mediaScrobble = true,
+                nodes = mapOf(
+                    "posters" to ::postersView,
+                    "stars" to ::starsView,
+                    "bars" to ::barsView,
+                    "chart" to ::chartView,
+                    "comments" to { scope, n -> CommentsView(scope, n).view },
+                    "integrations" to ::integrationsView,
+                ),
+                natives = mapOf("timezone" to ::timeZone),
+                onSignedIn = { Sync.now(it) },
             ),
         )
     }

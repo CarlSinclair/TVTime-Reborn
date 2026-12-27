@@ -5,7 +5,6 @@ import (
 
 	"encoding/json"
 	"errors"
-	"fmt"
 	"html/template"
 	"net/http"
 	"net/url"
@@ -18,6 +17,7 @@ import (
 	"tvt/store"
 
 	"github.com/CarlSinclair/csuit-libs/notifykit"
+	"github.com/CarlSinclair/csuit-libs/sse"
 )
 
 type notifStore struct {
@@ -158,23 +158,14 @@ func (a *App) apiNotificationsStream(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		logger.Error("SSE response writer cannot flush uid=%d", u.ID)
+	stream, err := sse.Open(w)
+	if err != nil {
+		logger.Error("SSE open uid=%d: %v", u.ID, err)
 		a.fail(w, r, errInternal)
 		return
 	}
-	rc := http.NewResponseController(w)
-	if err := rc.SetWriteDeadline(time.Time{}); err != nil {
-		logger.Warn("SSE could not clear write deadline uid=%d: %v", u.ID, err)
-	}
-	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache, no-transform")
-	w.Header().Set("X-Accel-Buffering", "no")
 	events, unsub := a.Notif.Bus.Subscribe(u.ID)
 	defer unsub()
-	fmt.Fprint(w, "event: connected\ndata: {}\n\n")
-	flusher.Flush()
 	beat := time.NewTicker(20 * time.Second)
 	defer beat.Stop()
 	for {
@@ -190,15 +181,13 @@ func (a *App) apiNotificationsStream(w http.ResponseWriter, r *http.Request) {
 				logger.Error("SSE marshal uid=%d: %v", u.ID, err)
 				continue
 			}
-			if _, err := fmt.Fprintf(w, "event: notification\ndata: %s\n\n", data); err != nil {
+			if err := stream.Send("notification", data); err != nil {
 				return
 			}
-			flusher.Flush()
 		case <-beat.C:
-			if _, err := fmt.Fprint(w, ": heartbeat\n\n"); err != nil {
+			if err := stream.Beat(); err != nil {
 				return
 			}
-			flusher.Flush()
 		}
 	}
 }
@@ -401,10 +390,15 @@ func (a *App) apiNotificationTiming(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		OffsetMin int `json:"offset_min"`
+		UnitMin   int `json:"unit_min"`
 	}
 	if err := decode(r, &in); err != nil {
 		a.fail(w, r, err)
 		return
+	}
+	// The app sends the number as it was typed, with the minutes of its unit.
+	if in.UnitMin > 1 && in.UnitMin <= 1440 && in.OffsetMin >= -store.MaxNotifyOffsetMin && in.OffsetMin <= store.MaxNotifyOffsetMin {
+		in.OffsetMin *= in.UnitMin
 	}
 	if in.OffsetMin < -store.MaxNotifyOffsetMin || in.OffsetMin > store.MaxNotifyOffsetMin {
 		a.fail(w, r, apiErr{http.StatusBadRequest, "err.invalid_timing"})

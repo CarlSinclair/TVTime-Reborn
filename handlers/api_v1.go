@@ -91,6 +91,14 @@ func (a *App) registerAPIV1(mux *http.ServeMux) {
 		Params: []apikit.Param{{Name: "q", In: "query", Required: true}}, Tool: "search_shows"}, a.apiV1Search)
 	reg.Handle(apikit.Op{Method: http.MethodPost, Path: "/api/v1/watches", Scope: apiScopeWatchWrite, Summary: "Mark an episode watched. Identify it by tmdb_id + season + episode, by title + season + episode (exact title only), or by youtube_video_id. Following the show is implied.", Tag: "Watches",
 		Request: apiWatchIn{}, Response: apiWatchOut{}, Status: http.StatusCreated, Tool: "mark_watched"}, a.apiV1Watch)
+	a.apiAuth.AcceptApp(func(_ http.ResponseWriter, r *http.Request) (*apikit.Person, error) {
+		u := auth.UserFrom(r.Context())
+		if u == nil {
+			return nil, nil
+		}
+		return &apikit.Person{ID: u.ID, Name: u.Name(), Scopes: apiScopes}, nil
+	})
+	reg.HandleMe()
 	reg.CheckScopes(apiScopes)
 	mcpServer := &mcpkit.Server{Name: "tvt-tracker", Version: "1.0.0", Tools: reg.MCPTools(), Visible: a.apiAuth.MCPVisible()}
 	for _, m := range []string{"GET", "POST", "DELETE", "OPTIONS"} {

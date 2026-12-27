@@ -30,6 +30,10 @@ const (
 	keyLabel  = "federation-key"
 	dateSkew  = 5 * time.Minute
 	inboxPath = "/federation/inbox"
+	// outboxWindow is how long messages wait for a server that is away.
+	outboxWindow = 7 * 24 * time.Hour
+	// maxFailures is how often a reachable server may fail on one message.
+	maxFailures = 8
 )
 
 var (
@@ -74,12 +78,14 @@ type Service struct {
 	ipFetch   *auth.Limiter
 	allFetch  *auth.Limiter
 	userLim   *auth.Limiter
+	// failures counts internal errors per queued message; only Flush uses it.
+	failures map[int64]int
 }
 
 // New prepares the server's identity: an Ed25519 key created on first start
 // and kept sealed in the database.
 func New(st *store.Store, nt *notify.Service, host, secret string, insecure bool, block, allow []string) (*Service, error) {
-	s := &Service{Store: st, Notify: nt, Host: strings.ToLower(host), Secret: secret, Insecure: insecure, Block: map[string]bool{}, Allow: map[string]bool{},
+	s := &Service{Store: st, Notify: nt, Host: strings.ToLower(host), Secret: secret, Insecure: insecure, Block: map[string]bool{}, Allow: map[string]bool{}, failures: map[int64]int{},
 		client: newClient(insecure), ipLimit: auth.NewLimiter(120, time.Minute), hostLimit: auth.NewLimiter(240, time.Minute),
 		ipFetch: auth.NewLimiter(10, time.Minute), allFetch: auth.NewLimiter(60, time.Minute), userLim: auth.NewLimiter(120, time.Minute)}
 	for _, b := range block {
@@ -629,6 +635,7 @@ func (s *Service) call(ctx context.Context, host, path string, body []byte) (int
 // Run delivers queued messages, retrying with growing delays, and clears
 // expired leases. It returns when ctx ends.
 func (s *Service) Run(ctx context.Context) {
+	s.markAllForCatchUp()
 	tick := time.NewTicker(15 * time.Second)
 	purge := time.NewTicker(time.Hour)
 	renew := time.NewTicker(30 * time.Minute)
@@ -643,10 +650,9 @@ func (s *Service) Run(ctx context.Context) {
 			s.Flush(ctx)
 		case <-renew.C:
 			s.RenewLeases(ctx)
+			s.CatchUpPeers(ctx)
 		case <-purge.C:
-			if err := s.Store.PurgeExpiredRemote(); err != nil {
-				logger.Error("FEDERATION %v", err)
-			}
+			s.PurgeExpired()
 			if err := s.Store.PurgeSignatures(30 * time.Minute); err != nil {
 				logger.Error("FEDERATION %v", err)
 			}
@@ -654,52 +660,107 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-// Flush attempts every due message once.
+// Flush sends what is due, oldest first for each server. Order matters: a
+// comment that arrived after its own withdrawal would come back to life, so the
+// first message that cannot be delivered holds back the rest for that server.
 func (s *Service) Flush(ctx context.Context) {
 	items, err := s.Store.DueOutbox(25)
 	if err != nil {
 		logger.Error("FEDERATION %v", err)
 		return
 	}
+	held := map[string]bool{}
 	for _, it := range items {
 		if ctx.Err() != nil {
 			return
 		}
-		cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		code, err := s.post(cctx, it.Host, it.Path, []byte(it.Body))
-		cancel()
-		switch {
-		case err == nil && code >= 200 && code < 300:
-			if e := s.Store.OutboxDone(it.ID); e != nil {
-				logger.Error("FEDERATION %v", e)
-			}
-		case err == nil && code >= 400 && code < 500 && code != http.StatusTooManyRequests:
-			logger.Warn("FEDERATION %s refused message %d with status %d, dropping it", it.Host, it.ID, code)
-			if e := s.Store.OutboxDone(it.ID); e != nil {
-				logger.Error("FEDERATION %v", e)
-			}
-		case errors.Is(err, ErrBadHost) || errors.Is(err, ErrKeyChanged):
-			logger.Warn("FEDERATION giving up on %s: %v", it.Host, err)
-			if e := s.Store.OutboxDone(it.ID); e != nil {
-				logger.Error("FEDERATION %v", e)
-			}
-		default:
-			attempts := it.Attempts + 1
-			if attempts >= 8 {
-				logger.Warn("FEDERATION giving up on message %d to %s after %d attempts: %v status=%d", it.ID, it.Host, attempts, err, code)
-				if e := s.Store.OutboxDone(it.ID); e != nil {
-					logger.Error("FEDERATION %v", e)
-				}
-				continue
-			}
-			wait := time.Duration(1<<attempts) * 30 * time.Second
-			if wait > 6*time.Hour {
-				wait = 6 * time.Hour
-			}
-			logger.Warn("FEDERATION message %d to %s failed (attempt %d): %v status=%d", it.ID, it.Host, attempts, err, code)
-			if e := s.Store.OutboxRetry(it.ID, attempts, wait); e != nil {
-				logger.Error("FEDERATION %v", e)
-			}
+		if held[it.Host] {
+			continue
+		}
+		if !s.deliver(ctx, it) {
+			held[it.Host] = true
 		}
 	}
+}
+
+// deliver sends one message and reports whether the next one for the same
+// server may follow.
+func (s *Service) deliver(ctx context.Context, it store.OutboxItem) bool {
+	if wanted, err := s.stillShared(it); err != nil {
+		logger.Error("FEDERATION message %d to %s: %v", it.ID, it.Host, err)
+		return false
+	} else if !wanted {
+		logger.Info("FEDERATION dropping message %d: %s is no longer allow-listed", it.ID, it.Host)
+		return s.finish(it)
+	}
+	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	code, err := s.post(cctx, it.Host, it.Path, []byte(it.Body))
+	cancel()
+	if ctx.Err() != nil {
+		return false
+	}
+	switch {
+	case err == nil && code >= 200 && code < 300:
+		return s.finish(it)
+	case err == nil && code >= 400 && code < 500 && code != http.StatusTooManyRequests:
+		logger.Warn("FEDERATION %s refused message %d with status %d, dropping it", it.Host, it.ID, code)
+		return s.finish(it)
+	case errors.Is(err, ErrBadHost) || errors.Is(err, ErrKeyChanged):
+		logger.Warn("FEDERATION giving up on message %d to %s: %v", it.ID, it.Host, err)
+		return s.finish(it)
+	case err == nil && code == http.StatusInternalServerError:
+		// The server is up but fails on this very message.
+		if s.failures[it.ID]++; s.failures[it.ID] >= maxFailures {
+			logger.Error("FEDERATION giving up on message %d: %s failed on it %d times", it.ID, it.Host, maxFailures)
+			return s.finish(it)
+		}
+	}
+	attempts := it.Attempts + 1
+	logger.Warn("FEDERATION message %d to %s failed (attempt %d): %v status=%d", it.ID, it.Host, attempts, err, code)
+	dropped, e := s.Store.ExpireOutbox(it.Host, outboxWindow)
+	if e != nil {
+		logger.Error("FEDERATION %v", e)
+	} else if dropped > 0 {
+		logger.Error("FEDERATION dropped %d messages to %s: undeliverable for %s", dropped, it.Host, outboxWindow)
+	}
+	if e := s.Store.HoldOutbox(it.Host, attempts, retryDelay(attempts)); e != nil {
+		logger.Error("FEDERATION %v", e)
+	}
+	return false
+}
+
+// finish takes a message off the queue.
+func (s *Service) finish(it store.OutboxItem) bool {
+	delete(s.failures, it.ID)
+	if err := s.Store.OutboxDone(it.ID); err != nil {
+		logger.Error("FEDERATION message to %s: %v", it.Host, err)
+		return false
+	}
+	return true
+}
+
+// stillShared is false for a comment or ratings queued for a server that has
+// been taken off the allow-list since.
+func (s *Service) stillShared(it store.OutboxItem) (bool, error) {
+	var m struct {
+		Type string `json:"type"`
+	}
+	if err := json.Unmarshal([]byte(it.Body), &m); err != nil {
+		// Sent as it is: the receiver refuses it, which takes it off the queue.
+		logger.Error("FEDERATION queued message %d to %s is unreadable: %v", it.ID, it.Host, err)
+		return true, nil
+	}
+	if m.Type != "comment" && m.Type != "ratings" {
+		return true, nil
+	}
+	return s.Store.PeerShares(it.Host)
+}
+
+// retryDelay grows from a minute to an hour, so a server that returns gets its
+// messages within the hour.
+func retryDelay(attempts int) time.Duration {
+	if attempts >= 7 {
+		return time.Hour
+	}
+	return time.Duration(1<<attempts) * 30 * time.Second
 }

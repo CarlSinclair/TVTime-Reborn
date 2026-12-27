@@ -19,8 +19,10 @@ import (
 
 	"github.com/CarlSinclair/csuit-libs/accountkit"
 	"github.com/CarlSinclair/csuit-libs/apikit"
+	"github.com/CarlSinclair/csuit-libs/appui"
 	"github.com/CarlSinclair/csuit-libs/auditlog"
 	"github.com/CarlSinclair/csuit-libs/pages"
+	"github.com/CarlSinclair/csuit-libs/passkeys"
 	"github.com/CarlSinclair/csuit-libs/telegram"
 	"tvt/appconfig"
 	"tvt/assets"
@@ -399,7 +401,7 @@ var publicPages = map[string]bool{
 // Everything else needs an account.
 func (a *App) publicRoute(p string) bool {
 	return isStatic(p) || publicPages[p] || p == "/" || p == "/welcome" || p == "/api/contact" || a.isContactSlug(p) || a.isPageSlug(p) || isMachineAPI(p) || strings.HasPrefix(p, "/t/") || strings.HasPrefix(p, "/api/auth/") || p == "/api/telegram/webhook" ||
-		p == "/.well-known/tvt" || p == "/.well-known/security.txt" || strings.HasPrefix(p, "/federation/")
+		p == "/.well-known/tvt" || p == "/.well-known/security.txt" || p == passkeys.AssetLinksPath || strings.HasPrefix(p, "/federation/") || isPushGateway(p)
 }
 
 // SetMedia swaps the object store (used by tests).
@@ -420,7 +422,7 @@ func (a *App) Handler() http.Handler {
 		SessionID: func(r *http.Request) string { _, sid := a.Auth.Cookies.SIDFrom(r); return sid },
 		Exempt: func(r *http.Request) bool {
 			p := r.URL.Path
-			return p == "/api/telegram/webhook" || p == "/login/2fa/email/link" || isFederation(p) || isMachineAPI(p)
+			return p == "/api/telegram/webhook" || p == "/login/2fa/email/link" || isFederation(p) || isMachineAPI(p) || isPushGateway(p)
 		},
 		Secure:    func(r *http.Request) bool { return a.Auth.Secure },
 		Tag:       "tvt",
@@ -431,7 +433,7 @@ func (a *App) Handler() http.Handler {
 		logger.Error("csrf guard cannot start: %v", err)
 		panic(err)
 	}
-	return a.middleware(authkit.StayRemember(a.csrf.Middleware(a.errorPages().ErrorPage(mux))))
+	return a.middleware(appui.Middleware(a.appRules())(authkit.StayRemember(a.csrf.Middleware(a.errorPages().ErrorPage(mux)))))
 }
 
 type statusWriter struct {
@@ -463,7 +465,7 @@ func (a *App) middleware(next http.Handler) http.Handler {
 					http.Error(sw, "internal error", http.StatusInternalServerError)
 				}
 			}
-			if !isStatic(r.URL.Path) {
+			if !isStatic(r.URL.Path) && (!isPushGateway(r.URL.Path) || sw.status >= 400) {
 				logger.Info("HTTP %s %s %d %s", r.Method, r.URL.Path, sw.status, time.Since(start).Round(time.Millisecond))
 			}
 		}()
@@ -492,6 +494,9 @@ func (a *App) middleware(next http.Handler) http.Handler {
 		r = r.WithContext(ctx)
 		if auth.UserFrom(ctx) == nil && !a.publicRoute(r.URL.Path) {
 			if strings.HasPrefix(r.URL.Path, "/api/") {
+				if appui.Asked(r) {
+					sw.Header().Set("X-Session-Ended", "1")
+				}
 				a.fail(sw, r, errUnauth)
 				return
 			}
@@ -499,10 +504,14 @@ func (a *App) middleware(next http.Handler) http.Handler {
 			if r.Method == http.MethodGet && r.URL.Path != "/" {
 				target += "?next=" + url.QueryEscape(r.URL.RequestURI())
 			}
+			if appui.Asked(r) {
+				appMove(sw, r, target)
+				return
+			}
 			http.Redirect(sw, r, target, http.StatusSeeOther)
 			return
 		}
-		if !isStatic(r.URL.Path) && r.URL.Path != "/api/telegram/webhook" && !isFederation(r.URL.Path) {
+		if !isStatic(r.URL.Path) && r.URL.Path != "/api/telegram/webhook" && !isFederation(r.URL.Path) && !isPushGateway(r.URL.Path) {
 			if err := a.allow(a.pageLimit, "g:"+auth.ClientIP(r)); err != nil {
 				logger.Warn("RATE page limit from=%s %s %s", auth.ClientCountry(r), r.Method, r.URL.Path)
 				a.fail(sw, r, err)

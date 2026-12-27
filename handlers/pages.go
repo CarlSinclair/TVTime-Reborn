@@ -46,6 +46,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /sw.js", a.serviceWorker)
 	mux.HandleFunc("GET /manifest.webmanifest", a.manifest)
 	mux.HandleFunc("/.well-known/security.txt", HandleSecurityTxt)
+	mux.HandleFunc("GET "+passkeys.AssetLinksPath, a.Auth.Passkeys.AssetLinks)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		if err := a.Store.DB.PingContext(r.Context()); err != nil {
 			logger.Error("HEALTH db ping: %v", err)
@@ -170,6 +171,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/account/telegram/unlink-chat", a.apiTelegramUnlinkChat)
 	mux.HandleFunc("POST /api/account/telegram/unlink", a.apiTelegramUnlinkIdentity)
 	mux.HandleFunc("POST /api/telegram/webhook", a.handleTelegramWebhook)
+	mux.Handle(pushGatewayPath+"/", pushGateway)
 	mux.HandleFunc("POST /api/profile", a.apiUpdateProfile)
 	mux.HandleFunc("POST /api/profile/avatar", a.apiUploadMedia("avatars"))
 	mux.HandleFunc("POST /api/profile/banner", a.apiUploadMedia("banners"))
@@ -199,6 +201,7 @@ func (a *App) routes(mux *http.ServeMux) {
 		mux.HandleFunc("GET /federation/user/{name}", a.Fed.UserInfo)
 		mux.HandleFunc("POST /federation/inbox", a.Fed.Inbox)
 		mux.HandleFunc("POST /federation/renew", a.Fed.Renew)
+		mux.HandleFunc("POST /federation/catchup", a.Fed.CatchUp)
 	}
 	mux.HandleFunc("GET /api/people", a.apiPeople)
 	mux.HandleFunc("GET /api/friends", a.apiFriendsList)

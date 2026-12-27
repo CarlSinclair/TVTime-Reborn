@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -243,7 +244,7 @@ func (s *Store) ForgetPeer(host string) error {
 	if _, err := s.DB.Exec(`DELETE FROM federation_peers WHERE host = ?`, strings.ToLower(host)); err != nil {
 		return fmt.Errorf("forget peer %s: %w", host, err)
 	}
-	for _, k := range []string{peerNameKey, peerAvatarKey} {
+	for _, k := range []string{peerNameKey, peerAvatarKey, catchUpKey} {
 		if err := s.KVDelete(k + strings.ToLower(host)); err != nil {
 			logger.Error("STORE forget peer %s: leftover profile not removed: %v", host, err)
 		}
@@ -286,8 +287,13 @@ func (s *Store) Enqueue(host, path, body string) error {
 	return nil
 }
 
+// DueOutbox lists up to limit messages per server, oldest first, for servers
+// whose oldest message is due. Later messages wait for the oldest one.
 func (s *Store) DueOutbox(limit int) ([]OutboxItem, error) {
-	rows, err := s.DB.Query(`SELECT id, host, path, body, attempts FROM fed_outbox WHERE next_at <= ? ORDER BY id LIMIT ?`, Now(), limit)
+	rows, err := s.DB.Query(`WITH q AS (
+	    SELECT id, host, path, body, attempts, ROW_NUMBER() OVER (PARTITION BY host ORDER BY id) AS pos,
+	      FIRST_VALUE(next_at) OVER (PARTITION BY host ORDER BY id) AS due FROM fed_outbox)
+	  SELECT id, host, path, body, attempts FROM q WHERE due <= ? AND pos <= ? ORDER BY id`, Now(), limit)
 	if err != nil {
 		return nil, fmt.Errorf("due outbox: %w", err)
 	}
@@ -311,12 +317,97 @@ func (s *Store) OutboxDone(id int64) error {
 	return nil
 }
 
-func (s *Store) OutboxRetry(id int64, attempts int, after time.Duration) error {
-	_, err := s.DB.Exec(`UPDATE fed_outbox SET attempts = ?, next_at = ? WHERE id = ?`, attempts, Ts(time.Now().Add(after)), id)
-	if err != nil {
-		return fmt.Errorf("outbox retry %d: %w", id, err)
+// HoldOutbox makes a server's whole queue wait by postponing its oldest message.
+func (s *Store) HoldOutbox(host string, attempts int, after time.Duration) error {
+	if _, err := s.DB.Exec(`UPDATE fed_outbox SET attempts = ?, next_at = ? WHERE id = (SELECT MIN(id) FROM fed_outbox WHERE host = ?)`,
+		attempts, Ts(time.Now().Add(after)), strings.ToLower(host)); err != nil {
+		return fmt.Errorf("hold outbox %s: %w", host, err)
 	}
 	return nil
+}
+
+// ReleaseOutbox makes everything queued for a server due now, for when it has
+// just shown that it is back, and reports whether anything is queued.
+func (s *Store) ReleaseOutbox(host string) (bool, error) {
+	res, err := s.DB.Exec(`UPDATE fed_outbox SET next_at = ? WHERE host = ?`, Now(), strings.ToLower(host))
+	if err != nil {
+		return false, fmt.Errorf("release outbox %s: %w", host, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("release outbox %s: %w", host, err)
+	}
+	return n > 0, nil
+}
+
+// ExpireOutbox deletes messages to a server that were queued longer ago than age.
+func (s *Store) ExpireOutbox(host string, age time.Duration) (int64, error) {
+	res, err := s.DB.Exec(`DELETE FROM fed_outbox WHERE host = ? AND created_at < ?`, strings.ToLower(host), Ts(time.Now().Add(-age)))
+	if err != nil {
+		return 0, fmt.Errorf("expire outbox %s: %w", host, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("expire outbox %s: %w", host, err)
+	}
+	return n, nil
+}
+
+const catchUpKey = "fed_catchup:"
+
+// CatchUpCursor is the last comment id fetched from a server that is marked for
+// catch-up, or "" when it is not marked.
+func (s *Store) CatchUpCursor(host string) string { return s.KVGet(catchUpKey + strings.ToLower(host)) }
+
+// SetCatchUp marks a server for catch-up, continuing after the given comment id.
+func (s *Store) SetCatchUp(host string, after int64) error {
+	if err := s.KVSet(catchUpKey+strings.ToLower(host), strconv.FormatInt(after, 10)); err != nil {
+		return fmt.Errorf("mark %s for catch-up: %w", host, err)
+	}
+	return nil
+}
+
+func (s *Store) ClearCatchUp(host string) error {
+	return s.KVDelete(catchUpKey + strings.ToLower(host))
+}
+
+// LapsedCommentHosts lists the servers with copies whose lease has run out.
+func (s *Store) LapsedCommentHosts() ([]string, error) {
+	rows, err := s.DB.Query(`SELECT DISTINCT host FROM remote_comments WHERE expires_at < ?`, Now())
+	if err != nil {
+		return nil, fmt.Errorf("lapsed comment hosts: %w", err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var h string
+		if err := rows.Scan(&h); err != nil {
+			return nil, fmt.Errorf("lapsed comment hosts: %w", err)
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// SharedCommentIDs pages through the episode comments other servers may hold:
+// still shown, by local people who share their activity.
+func (s *Store) SharedCommentIDs(after int64, limit int) ([]int64, error) {
+	rows, err := s.DB.Query(`SELECT c.id FROM comments c JOIN users u ON u.id = c.user_id
+	  WHERE c.id > ? AND c.episode_id IS NOT NULL AND c.deleted_at IS NULL AND c.hidden_at IS NULL
+	    AND u.is_deactivated = 0 AND u.remote_host = '' AND u.share_activity = 1 ORDER BY c.id LIMIT ?`, after, limit)
+	if err != nil {
+		return nil, fmt.Errorf("shared comments after %d: %w", after, err)
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("shared comments after %d: %w", after, err)
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
 }
 
 type RemoteEvent struct {

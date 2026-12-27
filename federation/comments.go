@@ -39,10 +39,12 @@ func parseStamp(v string) string {
 // onComment keeps a leased copy of an episode comment from an allow-listed
 // server. The copy is shown next to the local discussion of that episode.
 func (s *Service) onComment(host string, m message) error {
-	return s.onCommentCtx(context.Background(), host, m)
+	return s.keepComment(context.Background(), host, m, true)
 }
 
-func (s *Service) onCommentCtx(ctx context.Context, host string, m message) error {
+// keepComment stores or refreshes a copy. notify is false when copies are only
+// being restored, so nobody is told twice about an old reply.
+func (s *Service) keepComment(ctx context.Context, host string, m message, notify bool) error {
 	c := m.Comment
 	if c == nil || !commentRefRe.MatchString(c.Ref) || (c.Parent != "" && !commentRefRe.MatchString(c.Parent)) || c.ShowTMDB == 0 {
 		return errBadMessage
@@ -97,7 +99,7 @@ func (s *Service) onCommentCtx(ctx context.Context, host string, m message) erro
 	}); err != nil {
 		return err
 	}
-	if alreadyHeld || c.Parent == "" || parentHost != s.Host || !commentRefRe.MatchString(c.Parent) {
+	if !notify || alreadyHeld || c.Parent == "" || parentHost != s.Host || !commentRefRe.MatchString(c.Parent) {
 		return nil
 	}
 	s.notifyLocalParent(shadow, c.Parent, body)
