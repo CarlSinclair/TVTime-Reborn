@@ -78,7 +78,7 @@
 <ul class="reports">
   {{range .Data.Users}}
   <li class="panel">
-    <p><strong>{{.Name}}</strong> <span class="muted">@{{.Username}}</span>
+    <p><a href="/u/{{.Username}}"><strong>{{.Name}}</strong> <span class="muted">@{{.Username}}</span></a>
       {{if .IsAdmin}}<span class="tag">{{$.T "admin.user_admin"}}</span>{{end}}
       {{if .IsDeactivated}}<span class="tag">{{$.T "admin.user_deactivated"}}</span>{{end}}
       {{if .IsBanned}}<span class="tag">{{$.T "admin.user_banned"}}</span>{{end}}
@@ -86,7 +86,6 @@
     </p>
     <p class="muted">{{if .Email}}{{.Email}} &middot; {{end}}{{$.T "admin.user_joined" (slice .CreatedAt 0 10)}}</p>
     <p class="actions">
-      <a class="icon-btn" href="/u/{{.Username}}" aria-label="{{$.T "admin.view"}}" title="{{$.T "admin.view"}}"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg?v={{assetV}}#fa-eye"></use></svg></a>
       <button class="icon-btn" type="button" aria-label="{{$.T "admin.user_edit"}}" title="{{$.T "admin.user_edit"}}"
         data-user-edit="{{.ID}}" data-username="{{.Username}}" data-display="{{.DisplayName}}" data-email="{{.Email}}" data-verified="{{if .EmailVerified}}1{{else}}0{{end}}"
         data-banned="{{if .IsBanned}}1{{else}}0{{end}}" data-deactivated="{{if .IsDeactivated}}1{{else}}0{{end}}" data-protected="{{if or .IsAdmin (eq .ID $.User.ID)}}1{{else}}0{{end}}"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg?v={{assetV}}#fa-pen"></use></svg></button>

@@ -11,6 +11,7 @@ import (
 	"golang.org/x/net/html/atom"
 
 	"github.com/CarlSinclair/csuit-libs/appui"
+	"tvt/assets"
 	"tvt/auth"
 	"tvt/logger"
 )
@@ -19,6 +20,8 @@ import (
 // pages itself.
 func (a *App) appRules() *appui.RuleSet {
 	r := &appui.RuleSet{
+		Style:  appui.StyleOf(assets.FS, "static/app.css"),
+		Signed: func(r *http.Request) bool { return auth.UserFrom(r.Context()) != nil },
 		// Every refusal comes with its text already.
 		Problem: func(_ *http.Request, got map[string]any) string { return appui.Str(got, "error") },
 		Drop: []string{"[data-modal-close]", ".fallback", ".hp", ".topbar", ".bottomnav", "[data-app-missing]", ".slug-status", "[data-lang-resolved]",

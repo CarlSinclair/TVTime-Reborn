@@ -135,7 +135,7 @@ internal class PicturePicker(private val host: PageHost, private val labels: Map
             if (pair.size == 1) line.addView(View(look.context), LinearLayout.LayoutParams(0, 1, 1f).apply { marginStart = look.dp(8) })
             look.stack(all, line)
         }
-        window = host.window(text("pic_stills_title"), all).also { it.show() }
+        window = host.window(text("pic_stills_title"), all, whole = true).also { it.show() }
     }
 
     private companion object {

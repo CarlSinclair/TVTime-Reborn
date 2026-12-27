@@ -261,7 +261,7 @@ internal class CommentsView(private val scope: Surface.PartScope, n: JSONObject)
     private fun enlarge(src: String) {
         val v = ImageView(look.context).apply { adjustViewBounds = true }
         host.images.into(v, src, 1600)
-        host.window("", v).show()
+        host.window("", v, whole = true).show()
     }
 
     private companion object {

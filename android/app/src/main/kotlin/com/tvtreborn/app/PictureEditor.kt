@@ -346,7 +346,7 @@ internal class PictureEditor(
     fun open() {
         val all = look.column(12)
         val end = look.row()
-        val window = host.window(text("ed_title"), all)
+        val window = host.window(text("ed_title"), all, whole = true)
         end.addView(look.button(text("ed_cancel"), "", "soft") { window.dismiss() }, look.wide())
         end.addView(look.button(text("ed_use")) { finish { window.dismiss() } }, look.wide().apply { marginStart = look.dp(10) })
         look.stack(all, toolRow, stage, *panels.values.toTypedArray(), look.label(text("ed_drag_hint"), 13f, look.muted), end)

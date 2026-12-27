@@ -282,8 +282,12 @@ func appKeys(n *html.Node, c *appui.Compiler) []*appui.Node {
 		f := appui.Post("/api/account/api-keys", "json")
 		for _, in := range appui.All(form, "input") {
 			k := c.Field(in)
+			if k == nil {
+				// Another answer of a question the form has already.
+				continue
+			}
 			if k.Name == "scope" {
-				k.Name, k.T = "scopes[]", appui.Check
+				k.Name = "scopes[]"
 			}
 			f.Children = append(f.Children, k)
 		}
