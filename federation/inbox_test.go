@@ -2,8 +2,7 @@ package federation
 
 import (
 	"bytes"
-	"crypto/ed25519"
-	"crypto/rand"
+	"crypto/mldsa"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -20,12 +19,29 @@ import (
 
 const recvHost = "recv.example.test"
 
+func mustSign(t testing.TB, priv *mldsa.PrivateKey, msg []byte) []byte {
+	sig, err := priv.Sign(nil, msg, &mldsa.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sig
+}
+
+func mustKey(t testing.TB) (*mldsa.PublicKey, *mldsa.PrivateKey) {
+	t.Helper()
+	priv, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return priv.PublicKey(), priv
+}
+
 type harness struct {
 	t    testing.TB
 	st   *store.Store
 	svc  *Service
-	pub  ed25519.PublicKey
-	priv ed25519.PrivateKey
+	pub  *mldsa.PublicKey
+	priv *mldsa.PrivateKey
 	from string
 }
 
@@ -41,9 +57,9 @@ func newHarness(t testing.TB) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pub, priv, _ := ed25519.GenerateKey(rand.Reader)
+	pub, priv := mustKey(t)
 	h := &harness{t: t, st: st, svc: svc, pub: pub, priv: priv, from: "send.example.test"}
-	if err := st.PinPeer(h.from, base64.StdEncoding.EncodeToString(pub)); err != nil {
+	if err := st.PinPeer(h.from, base64.StdEncoding.EncodeToString(pub.Bytes())); err != nil {
 		t.Fatal(err)
 	}
 	return h
@@ -57,10 +73,10 @@ func (h *harness) user(name string) *store.User {
 	return u
 }
 
-func (h *harness) send(priv ed25519.PrivateKey, from string, body []byte) *httptest.ResponseRecorder {
+func (h *harness) send(priv *mldsa.PrivateKey, from string, body []byte) *httptest.ResponseRecorder {
 	date := strconv.FormatInt(time.Now().Unix(), 10)
 	digest := digestOf(body)
-	sig := ed25519.Sign(priv, canonical("POST", "/federation/inbox", recvHost, date, digest))
+	sig := mustSign(h.t, priv, canonical("POST", "/federation/inbox", recvHost, date, digest))
 	req := httptest.NewRequest("POST", "/federation/inbox", bytes.NewReader(body))
 	req.RemoteAddr = "203.0.113.5:4000"
 	req.Header.Set("X-TVT-Host", from)
@@ -83,7 +99,7 @@ func TestReplayIsRejectedEvenAfterRestart(t *testing.T) {
 	body := h.msg("friend_request", "bobby", "alice")
 	date := strconv.FormatInt(time.Now().Unix(), 10)
 	digest := digestOf(body)
-	sig := ed25519.Sign(h.priv, canonical("POST", "/federation/inbox", recvHost, date, digest))
+	sig := mustSign(t, h.priv, canonical("POST", "/federation/inbox", recvHost, date, digest))
 	call := func(svc *Service) int {
 		req := httptest.NewRequest("POST", "/federation/inbox", bytes.NewReader(body))
 		req.RemoteAddr = "203.0.113.5:4000"
@@ -133,14 +149,14 @@ func TestOnlyOnePendingRequestPerPairButOthersAreNotBlocked(t *testing.T) {
 func TestChangedKeyIsReportedNotSilentlyFailed(t *testing.T) {
 	h := newHarness(t)
 	h.user("alice")
-	otherPub, otherPriv, _ := ed25519.GenerateKey(rand.Reader)
+	otherPub, otherPriv := mustKey(t)
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		host := strings.TrimPrefix(r.Host, "")
-		json.NewEncoder(w).Encode(wellKnown{Version: 1, Host: host, Key: base64.StdEncoding.EncodeToString(otherPub)})
+		json.NewEncoder(w).Encode(wellKnown{Version: protocol, Host: host, Key: base64.StdEncoding.EncodeToString(otherPub.Bytes())})
 	}))
 	defer ts.Close()
 	host := strings.TrimPrefix(ts.URL, "http://")
-	if err := h.st.PinPeer(host, base64.StdEncoding.EncodeToString(h.pub)); err != nil {
+	if err := h.st.PinPeer(host, base64.StdEncoding.EncodeToString(h.pub.Bytes())); err != nil {
 		t.Fatal(err)
 	}
 	rec := h.send(otherPriv, host, h.msg("friend_request", "bobby", "alice"))
@@ -152,7 +168,7 @@ func TestChangedKeyIsReportedNotSilentlyFailed(t *testing.T) {
 func TestBadSignatureAndClaimsDoNotChargeAnotherServer(t *testing.T) {
 	h := newHarness(t)
 	h.user("alice")
-	_, wrong, _ := ed25519.GenerateKey(rand.Reader)
+	_, wrong := mustKey(t)
 	for i := 0; i < 300; i++ {
 		h.svc.hostLimit.Allow("noise")
 	}

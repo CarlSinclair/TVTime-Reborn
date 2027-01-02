@@ -187,6 +187,7 @@ internal class CommentsView(private val scope: Surface.PartScope, n: JSONObject)
             isFocusable = true
             if (!off) setOnClickListener { run() }
         })
+        fun mark(icon: String, tone: String, label: String, run: () -> Unit) = acts.addView(look.button("", icon, tone) { run() }.apply { contentDescription = label })
         if (verified) act(text("reply")) { reply(card, id) }
         if (foreign) {
             if (logged) {
@@ -194,8 +195,8 @@ internal class CommentsView(private val scope: Surface.PartScope, n: JSONObject)
                 act(text("block")) { sure("block_confirm", "block") { change("/api/users/block", JSONObject().put("username", user)) } }
             }
         } else if (mine) {
-            act(text("edit")) { edit(body, c) { uncover() } }
-            act(text("delete")) { sure("delete_confirm", "delete") { change("/api/comments/$id/delete") } }
+            mark("pen", "", text("edit")) { edit(body, c) { uncover() } }
+            mark("trash", "bad", text("delete")) { sure("delete_confirm", "delete") { change("/api/comments/$id/delete") } }
         } else if (logged) {
             val told = c.optJSONObject("reported") ?: JSONObject()
             val which = if (spoiler) "not_spoiler" else "spoiler"
@@ -203,7 +204,7 @@ internal class CommentsView(private val scope: Surface.PartScope, n: JSONObject)
             act(text("report_abuse"), told.optBoolean("abuse")) { report(id, "abuse") }
             act(text("block")) { sure("block_confirm", "block") { change("/api/comments/$id/block") } }
         }
-        if (admin && !mine && !foreign) act(text("admin_delete")) { sure("delete_confirm", "delete") { change("/api/admin/comments/$id/delete") } }
+        if (admin && !mine && !foreign) mark("trash", "bad", text("admin_delete")) { sure("delete_confirm", "delete") { change("/api/admin/comments/$id/delete") } }
         if (acts.childCount > 0) card.addView(acts)
         return out
     }

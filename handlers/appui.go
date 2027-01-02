@@ -25,10 +25,10 @@ func (a *App) appRules() *appui.RuleSet {
 		// Every refusal comes with its text already.
 		Problem: func(_ *http.Request, got map[string]any) string { return appui.Str(got, "error") },
 		Drop: []string{"[data-modal-close]", ".fallback", ".hp", ".topbar", ".bottomnav", "[data-app-missing]", ".slug-status", "[data-lang-resolved]",
-			"#m-friends", "#m-twofa", "#m-recovery", "#m-user-edit", "#m-server-remove"},
-		Prepare: []func(*html.Node, *appui.Page){appTexts, appLayout, appMarkup, appForms, appNotifications},
+			"#m-friends", "#m-recovery", "#m-user-edit", "#m-server-remove"},
+		Prepare: []func(*html.Node, *appui.Page){appTexts, appLayout, appMarkup, appForms},
 		Finish:  []func(*html.Node, *appui.Page){appUnticked},
-		Forms:   []appui.FormRule{{Sel: "form[data-api]", Do: appForm}},
+		Forms:   []appui.FormRule{{Sel: "form[data-api]", Do: appForm}, {Sel: "form[data-swap]", Do: appSwap}},
 	}
 	a.appShows(r)
 	a.appAccount(r)
@@ -190,10 +190,11 @@ func appLayout(doc *html.Node, p *appui.Page) {
 		group.Items = append(group.Items, appui.NavItem{Label: appui.TextOf(l), Href: href, Icon: icons[href], Active: appui.HasAttr(l, "aria-current")})
 	}
 	at, _, _ := strings.Cut(p.URL, "?")
+	hint := ""
 	if s := appui.First(doc, "form.search"); s != nil {
 		label := ""
 		if in := appui.First(s, "input"); in != nil {
-			label = appui.Attr(in, "aria-label")
+			label, hint = appui.Attr(in, "aria-label"), appui.Attr(in, "placeholder")
 		}
 		group.Items = append(group.Items, appui.NavItem{Label: label, Href: "/search", Icon: "search", Active: at == "/search"})
 		if at == "/search" && main != nil {
@@ -209,7 +210,10 @@ func appLayout(doc *html.Node, p *appui.Page) {
 			main.InsertBefore(s, main.FirstChild)
 		}
 	}
-	p.Nav = []appui.NavGroup{group, foot}
+	p.Nav, p.NoDrawer = []appui.NavGroup{group}, true
+	if at == "/" {
+		p.Top = &appui.Top{Search: "/search", Label: hint}
+	}
 	p.Push = &appui.Push{Prefix: "/api/account/push"}
 	if b := appui.First(doc, ".banner"); b != nil && main != nil {
 		appui.Remove(b)
@@ -230,6 +234,11 @@ func appLayout(doc *html.Node, p *appui.Page) {
 					b.Action = &appui.Action{Do: appui.Go, Href: appui.Attr(m, "href")}
 				}
 				p.Menu = append(p.Menu, b)
+			}
+		}
+		for _, l := range foot.Items {
+			if l.Href != "/welcome" {
+				p.Menu = append(p.Menu, &appui.Node{T: appui.Button, Label: l.Label, Icon: l.Icon, Action: &appui.Action{Do: appui.Go, Href: l.Href}})
 			}
 		}
 		appui.Remove(acct)
@@ -342,9 +351,6 @@ func appMarkup(doc *html.Node, p *appui.Page) {
 			appui.Set(t, "data-local", "datetime")
 		}
 	}
-	if name, add := appui.First(main, "#passkey-name"), appui.First(main, "#passkey-add"); name != nil && add != nil {
-		appui.Set(add, "data-name", appui.Attr(name, "placeholder"))
-	}
 	// The text of a label is the name of its field, so what else stands in it moves out.
 	for _, l := range appui.All(main, "label") {
 		if appui.First(l, "input,select,textarea") == nil {
@@ -365,8 +371,7 @@ func appMarkup(doc *html.Node, p *appui.Page) {
 	}
 }
 
-// appForms gives the fields of the forms sent as JSON their types, and their
-// buttons a text.
+// appForms gives the fields of the forms sent as JSON their types.
 func appForms(doc *html.Node, _ *appui.Page) {
 	for _, f := range appui.All(doc, "form[data-api]") {
 		for _, in := range appui.All(f, "input") {
@@ -375,15 +380,6 @@ func appForms(doc *html.Node, _ *appui.Page) {
 				appui.Set(in, "value", "1")
 			}
 		}
-	}
-	for _, b := range appui.All(doc, "button[type=submit]") {
-		if appui.TextOf(b) != "" {
-			continue
-		}
-		for b.FirstChild != nil {
-			b.RemoveChild(b.FirstChild)
-		}
-		b.AppendChild(textNode(appui.Attr(b, "aria-label")))
 	}
 	// Hiding the comments and deleting them exclude each other.
 	for _, box := range appui.All(doc, ".comment-toggles") {
@@ -397,7 +393,7 @@ func appForms(doc *html.Node, _ *appui.Page) {
 			}
 		}
 		if hide != nil && del != nil {
-			whenField(appui.Closest(hide, ".notify-row"), appui.Attr(del, "id"), "", "0")
+			whenField(appui.Closest(hide, ".flex"), appui.Attr(del, "id"), "", "0")
 		}
 	}
 }
@@ -421,6 +417,11 @@ func appForm(n *html.Node, f *appui.Node) {
 	if appui.First(n, "[data-magic-trigger]") == nil {
 		f.Done = appui.Attr(n, "data-success")
 	}
+}
+
+// appSwap sends a form of the shared pages, which stays as it is.
+func appSwap(n *html.Node, f *appui.Node) {
+	f.Then, f.Done = "stay", appui.Attr(n, "data-swap-ok")
 }
 
 // appUnticked makes a box that is not ticked say so.

@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"github.com/CarlSinclair/csuit-libs/authkit"
+	"github.com/CarlSinclair/csuit-libs/authkit/account"
 	"github.com/CarlSinclair/csuit-libs/csrfkit"
+	"github.com/CarlSinclair/csuit-libs/uikit"
 	"html/template"
 	"io"
 	"io/fs"
@@ -41,18 +43,19 @@ import (
 )
 
 type App struct {
-	Cfg     *config.Config
-	apiAuth *apikit.Authenticator
-	Store   *store.Store
-	Auth    *auth.Service
-	csrf    *csrfkit.Guard
-	Sync    *syncer.Syncer
-	TMDB    *tmdb.Client
-	Mail    *mailer.Mailer
-	I18n    *i18n.Bundle
-	Notif   *notify.Service
-	Bot     *telegram.Bot
-	Media   media.Store
+	Cfg      *config.Config
+	apiAuth  *apikit.Authenticator
+	Store    *store.Store
+	Auth     *auth.Service
+	csrf     *csrfkit.Guard
+	Sync     *syncer.Syncer
+	TMDB     *tmdb.Client
+	Mail     *mailer.Mailer
+	I18n     *i18n.Bundle
+	Notif    *notify.Service
+	Bot      *telegram.Bot
+	tgPhotos telegram.Avatars
+	Media    media.Store
 
 	Importer *importer.Runner
 	Fed      *federation.Service
@@ -227,6 +230,15 @@ func (a *App) lang(w http.ResponseWriter, r *http.Request, u *store.User) string
 	return a.I18n.Request(r, pref)
 }
 
+// sharedT translates for the shared templates, which name what they fill in.
+func (a *App) sharedT(lang, key string, kv ...any) string {
+	v := a.I18n.T(lang, key)
+	for i := 0; i+1 < len(kv); i += 2 {
+		v = strings.ReplaceAll(v, "{"+fmt.Sprint(kv[i])+"}", fmt.Sprint(kv[i+1]))
+	}
+	return v
+}
+
 func (a *App) loadTemplates() error {
 	funcs := template.FuncMap{
 		"img":          imgURL,
@@ -249,6 +261,8 @@ func (a *App) loadTemplates() error {
 		"avatar":       func(name string) string { return a.mediaURL("avatars", name) },
 		"banner":       func(name string) string { return a.mediaURL("banners", name) },
 		"assetV":       func() string { return assetVersion },
+		"uiV":          uikit.Version,
+		"t":            a.sharedT,
 		"logoURL":      a.logoURL,
 		"serverAvatar": a.serverAvatarSrc,
 	}
@@ -266,7 +280,10 @@ func (a *App) loadTemplates() error {
 			continue
 		}
 		name := strings.TrimSuffix(p, ".html")
-		t, err := template.New(name).Funcs(funcs).ParseFS(sub, "layout.html", "partials/*.html", p)
+		t, err := template.New(name).Funcs(uikit.FuncMap()).Funcs(funcs).ParseFS(sub, "layout.html", "partials/*.html", p)
+		if err == nil && name == "settings" {
+			_, err = t.New("account").Parse(account.Templates)
+		}
 		if err != nil {
 			return fmt.Errorf("parse template %s: %w", p, err)
 		}

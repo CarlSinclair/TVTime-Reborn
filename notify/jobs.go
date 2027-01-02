@@ -7,32 +7,23 @@ import (
 
 	"tvt/logger"
 	"tvt/store"
+
+	"github.com/CarlSinclair/csuit-libs/redis"
 )
 
 // RunJobs runs the periodic background work: new-episode alerts every few
 // minutes and a daily prune of old notifications.
 func (s *Service) RunJobs(ctx context.Context) {
 	logger.Info("NOTIFY jobs started")
-	alerts := time.NewTicker(10 * time.Minute)
-	prune := time.NewTicker(24 * time.Hour)
-	defer alerts.Stop()
-	defer prune.Stop()
-	s.EpisodeAlerts(time.Now())
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case now := <-alerts.C:
-			s.EpisodeAlerts(now)
-		case <-prune.C:
-			n, err := s.Store.PruneNotifications(time.Now().AddDate(0, 0, -90))
-			if err != nil {
-				logger.Error("NOTIFY prune: %v", err)
-			} else if n > 0 {
-				logger.Info("NOTIFY pruned %d old notifications", n)
-			}
+	go redis.Every(ctx, "episode_alerts", 10*time.Minute, func() { s.EpisodeAlerts(time.Now()) })
+	redis.Every(ctx, "notification_prune", 24*time.Hour, func() {
+		n, err := s.Store.PruneNotifications(time.Now().AddDate(0, 0, -90))
+		if err != nil {
+			logger.Error("NOTIFY prune: %v", err)
+		} else if n > 0 {
+			logger.Info("NOTIFY pruned %d old notifications", n)
 		}
-	}
+	})
 }
 
 const (

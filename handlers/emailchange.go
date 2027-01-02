@@ -44,7 +44,10 @@ func (a *App) apiChangeEmail(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	var in struct{ Email, Code string }
+	var in struct {
+		Email string
+		Code  string `json:"totp_code"`
+	}
 	if err := decode(r, &in); err != nil {
 		a.fail(w, r, err)
 		return

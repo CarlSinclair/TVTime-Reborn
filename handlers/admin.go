@@ -13,6 +13,8 @@ import (
 	"tvt/federation"
 	"tvt/logger"
 	"tvt/store"
+
+	"github.com/CarlSinclair/csuit-libs/twofa"
 )
 
 func (a *App) apiAdminDelete(w http.ResponseWriter, r *http.Request) {
@@ -179,7 +181,9 @@ func (a *App) apiAdminDeactivate(w http.ResponseWriter, r *http.Request) {
 	a.okJSON(w, nil)
 }
 
-// apiAdminResetLink emails the person a password reset link.
+// apiAdminResetLink emails the person a password reset link. Someone with an
+// authenticator, Telegram or a passkey gets the address of the reset request page instead,
+// which asks for that second factor before it sends the real link.
 func (a *App) apiAdminResetLink(w http.ResponseWriter, r *http.Request) {
 	admin, target, ok := a.adminLocal(w, r)
 	if !ok {
@@ -193,7 +197,19 @@ func (a *App) apiAdminResetLink(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	if err := a.sendLink(target, auth.PurposeReset); err != nil {
+	_, enabled, err := a.twoFAProofMethods(target)
+	if err != nil {
+		logger.Error("ADMIN reset link: 2fa methods uid=%d: %v", target.ID, err)
+		a.fail(w, r, err)
+		return
+	}
+	send := func() error { return a.sendLink(target, auth.PurposeReset) }
+	if len(twofa.ResetMethods(enabled)) > 0 {
+		send = func() error {
+			return a.mailLink(target, "mail.reset", "mail.reset_start.body", a.Cfg.BaseURL+"/forgot")
+		}
+	}
+	if err := send(); err != nil {
 		a.fail(w, r, err)
 		return
 	}

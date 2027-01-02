@@ -117,15 +117,9 @@ func TestFeedShowsOnlyFriendsAndHidesSpoilers(t *testing.T) {
 	carol.post("/api/episode/"+itoa64(ep1.ID)+"/comments", map[string]any{"body": "Carol is not a friend"})
 
 	feed := alice.getJSON("/api/feed")
-	if feed["mode"] != "suggested" {
-		t.Fatalf("with no friends the feed must offer open comments: %v", feed["mode"])
-	}
 	html, _ := feed["html"].(string)
-	if strings.Contains(html, "unbelievable") {
-		t.Fatalf("a spoiler comment must never appear")
-	}
-	if !strings.Contains(html, "Great pilot") || !strings.Contains(html, "Carol is not a friend") {
-		t.Fatalf("open comments from anyone are the fallback: %q", html)
+	if feed["mode"] != "none" || html != "" {
+		t.Fatalf("with no friends there is no feed: %v %q", feed["mode"], html)
 	}
 
 	alice.post("/api/friends/request", map[string]string{"username": "bobby"})
@@ -169,6 +163,12 @@ func TestFeedShowsOnlyFriendsAndHidesSpoilers(t *testing.T) {
 func TestHomeHasUpcomingAndFeedTabs(t *testing.T) {
 	e := newEnv(t)
 	c := e.signup(t, "tabby", true)
+	if _, home := c.get("/"); strings.Contains(home, "data-home-tab") || !strings.Contains(home, `id="home-upcoming"`) {
+		t.Errorf("without friends the home page is only what comes next")
+	}
+	friend := e.signup(t, "pal", true)
+	c.post("/api/friends/request", map[string]string{"username": "pal"})
+	friend.post("/api/friends/respond", map[string]any{"username": "tabby", "accept": true})
 	_, home := c.get("/")
 	for _, want := range []string{`data-home-tab="upcoming"`, `data-home-tab="feed"`, `id="feed-list"`, "data-friends-open"} {
 		if !strings.Contains(home, want) {

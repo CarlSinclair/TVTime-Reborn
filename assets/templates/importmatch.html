@@ -1,0 +1,25 @@
+{{define "content"}}
+<h1>{{.T "import.fix_title"}}</h1>
+<p>{{.T "import.fix_hint" .Data.Name}}</p>
+<form class="inline-field" method="get" action="/import/match">
+  <input type="hidden" name="show" value="{{.Data.Show}}">
+  <input type="search" name="q" value="{{.Data.Query}}" aria-label="{{.T "nav.search"}}">
+  <button class="btn-icon-only" type="submit" aria-label="{{.T "nav.search"}}" title="{{.T "nav.search"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-search"></use></svg></button>
+</form>
+{{if .Data.SearchFailed}}<div class="notice error">{{.T "err.metadata_unavailable"}}</div>
+{{else if .Data.Results}}
+<ul class="blocked">
+  {{range .Data.Results}}
+  <li>
+    <img class="match-poster" loading="lazy" src="{{img "w342" .PosterPath}}" alt="">
+    <span>{{.Name}}{{with year .FirstAirDate}} <small class="muted">{{.}}</small>{{end}}</span>
+    <form data-api="/api/import/match">
+      <input type="hidden" name="show" value="{{$.Data.Show}}">
+      <input type="hidden" name="tmdb" value="{{.ID}}">
+      <button class="btn-icon-only" type="submit" aria-label="{{$.T "import.fix_pick"}}: {{.Name}}" title="{{$.T "import.fix_pick"}}"><svg class="icon" aria-hidden="true"><use href="/static/ui/ui-icons.svg#fa-check"></use></svg></button>
+    </form>
+  </li>
+  {{end}}
+</ul>
+{{else if .Data.Query}}<p class="muted">{{.T "search.none"}}</p>{{end}}
+{{end}}

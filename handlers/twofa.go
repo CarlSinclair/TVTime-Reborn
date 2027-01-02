@@ -7,6 +7,7 @@ import (
 	"html"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"tvt/logger"
 	"tvt/store"
 
+	"github.com/CarlSinclair/csuit-libs/passkeys"
 	"github.com/CarlSinclair/csuit-libs/redis"
 	"github.com/CarlSinclair/csuit-libs/twofa"
 	goredis "github.com/redis/go-redis/v9"
@@ -284,9 +286,9 @@ func (a *App) apiTwoFAPrefs(w http.ResponseWriter, r *http.Request) {
 	}
 	var in struct {
 		Password string
-		Code     string
+		Code     string `json:"totp_code"`
 		Require  bool
-		All      bool
+		All      bool `json:"mode"`
 	}
 	if err := decode(r, &in); err != nil {
 		a.fail(w, r, err)
@@ -331,22 +333,53 @@ func (a *App) telegramTwoFAAnswer(cq *telegram.CallbackQuery, lang string) {
 	}
 }
 
-func (a *App) requireSecondFactor(u *store.User, code string, proven ...twofa.Method) error {
-	prefs, enabled, err := a.twoFAMethods(u)
+// twoFAProofMethods lists what can confirm a protected action or a password
+// reset. A failed passkey lookup is an error, so that email never passes for a
+// better method the account has.
+func (a *App) twoFAProofMethods(u *store.User) (twofa.Prefs, []twofa.Method, error) {
+	p, enabled, err := a.twoFAMethods(u)
+	if err != nil {
+		return p, nil, err
+	}
+	n, err := a.Auth.Passkeys.UsableCount(u.ID, a.passkeyHost())
+	if err != nil {
+		return p, nil, fmt.Errorf("passkey count uid=%d: %w", u.ID, err)
+	}
+	if n > 0 {
+		enabled = append(enabled, twofa.MethodPasskey)
+	}
+	return p, p.ProofMethods(enabled), nil
+}
+
+func (a *App) requireSecondFactor(u *store.User, code string) error {
+	prefs, enabled, err := a.twoFAProofMethods(u)
 	if err != nil {
 		return err
 	}
+	return a.proveFactors(u, prefs, enabled, twoFATenant, code)
+}
+
+// requireConnectProof is requireSecondFactor for connecting another sign-in
+// method. It passes when the account has none besides email.
+func (a *App) requireConnectProof(u *store.User) error {
+	prefs, enabled, err := a.twoFAProofMethods(u)
+	if err != nil {
+		return err
+	}
+	if !twofa.HasFactor(enabled) {
+		return nil
+	}
+	return a.proveFactors(u, prefs, enabled, twoFATenant, "")
+}
+
+// proveFactors checks the methods in enabled. An account with none of them has
+// nothing to prove.
+func (a *App) proveFactors(u *store.User, prefs twofa.Prefs, enabled []twofa.Method, tenant, code string, proven ...twofa.Method) error {
 	if len(enabled) == 0 {
 		return nil
 	}
-	hasTOTP := false
-	for _, m := range enabled {
-		if m == twofa.MethodTOTP {
-			hasTOTP = true
-		}
-	}
 	codeOK := false
-	if hasTOTP && strings.TrimSpace(code) != "" {
+	if slices.Contains(enabled, twofa.MethodTOTP) && strings.TrimSpace(code) != "" {
 		verr := a.Auth.VerifySecondFactor(u, code)
 		switch {
 		case verr == nil:
@@ -356,7 +389,7 @@ func (a *App) requireSecondFactor(u *store.User, code string, proven ...twofa.Me
 			return verr
 		}
 	}
-	ok, perr := prefs.ProofSatisfied(twoFATenant, u.ID, enabled, codeOK, proven...)
+	ok, perr := prefs.ProofSatisfied(tenant, u.ID, enabled, codeOK, proven...)
 	if perr != nil {
 		return fmt.Errorf("check second factor proof uid=%d: %w", u.ID, perr)
 	}
@@ -374,11 +407,12 @@ func (a *App) resetSecondFactor(uid int64, code string) error {
 		logger.Error("AUTH password reset user lookup uid=%d: %v", uid, err)
 		return err
 	}
-	_, enabled, err := a.twoFAMethods(u)
+	prefs, enabled, err := a.twoFAProofMethods(u)
 	if err != nil {
 		logger.Error("AUTH password reset 2fa methods uid=%d: %v", uid, err)
 		return err
 	}
+	enabled = twofa.ResetMethods(enabled)
 	if len(enabled) == 0 {
 		return nil
 	}
@@ -386,27 +420,41 @@ func (a *App) resetSecondFactor(uid int64, code string) error {
 		return err
 	}
 	var proven []twofa.Method
-	if len(enabled) == 1 && enabled[0] == twofa.MethodEmail {
-		proven = append(proven, twofa.MethodEmail)
-	}
-	code = strings.TrimSpace(code)
-	for _, m := range enabled {
-		if m == twofa.MethodTelegram {
-			ok, cerr := a.takeResetApproval(uid)
-			if cerr != nil {
-				logger.Error("AUTH password reset telegram approval check uid=%d: %v", uid, cerr)
-				return cerr
-			}
-			if ok {
-				proven = append(proven, twofa.MethodTelegram)
-			}
+	if slices.Contains(enabled, twofa.MethodTelegram) {
+		ok, cerr := a.takeResetApproval(uid)
+		if cerr != nil {
+			logger.Error("AUTH password reset telegram approval check uid=%d: %v", uid, cerr)
+			return cerr
+		}
+		if ok {
+			proven = append(proven, twofa.MethodTelegram)
 		}
 	}
-	if err := a.requireSecondFactor(u, code, proven...); err != nil {
+	if err := a.proveFactors(u, prefs, enabled, twoFAResetTenant, code, proven...); err != nil {
 		logger.Warn("AUTH password reset second factor refused uid=%d: %v", uid, err)
 		return err
 	}
 	return nil
+}
+
+// apiResetPasskey remembers a passkey given on the password reset request page,
+// which the request for the link then asks for.
+func (a *App) apiResetPasskey(w http.ResponseWriter, r *http.Request) {
+	if err := a.allow(a.authLimit, "pkf:"+auth.ClientIP(r)); err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	u, err := a.Auth.FinishPasskeyLogin(r)
+	if err != nil {
+		a.passkeyFail(w, r, err)
+		return
+	}
+	if err := twofa.MarkReauth(twoFAResetTenant, u.ID, twofa.MethodPasskey); err != nil {
+		logger.Error("AUTH password reset passkey not remembered uid=%d: %v", u.ID, err)
+		a.fail(w, r, apiErr{http.StatusInternalServerError, "err.internal"})
+		return
+	}
+	a.okJSON(w, nil)
 }
 
 func (a *App) apiResetCode(w http.ResponseWriter, r *http.Request) {
@@ -497,13 +545,13 @@ func (a *App) takeResetApproval(uid int64) (bool, error) {
 
 var twoFAConfirmErrKeys = map[string]string{
 	"unauthorized":              "err.login_required",
-	"bad_request":               "err.bad_request",
-	"internal_error":            "err.internal",
 	"tfa_login_telegram_failed": "mfa.tg_failed",
 	"tfa_login_email_wait":      "mfa.email_wait",
 	"tfa_login_email_failed":    "mfa.email_failed",
 	"invalid_request":           "err.bad_request",
 	"system_error":              "err.internal",
+	"invalid_code":              "err.mfa_bad_code",
+	"too_many_attempts":         "err.rate_limited",
 }
 
 func (a *App) twoFAConfirmHost() twofa.ConfirmHost[*store.User] {
@@ -517,17 +565,21 @@ func (a *App) twoFAConfirmHost() twofa.ConfirmHost[*store.User] {
 			return u, true
 		},
 		UserID: func(u *store.User) int64 { return u.ID },
-		Methods: func(u *store.User) (bool, bool, bool, error) {
-			prefs, enabled, err := a.twoFAMethods(u)
-			if err != nil {
-				return false, false, false, err
-			}
-			all, tg, email := twofa.ConfirmFlags(prefs, enabled)
-			return all, tg, email, nil
+		Methods: func(_ *http.Request, u *store.User) (twofa.ConfirmMethods, error) {
+			prefs, enabled, err := a.twoFAProofMethods(u)
+			return twofa.ConfirmFlags(prefs, enabled), err
 		},
+		CheckCode: func(_ *http.Request, u *store.User, code string) bool {
+			err := a.Auth.VerifySecondFactor(u, code)
+			if err != nil && !errors.Is(err, auth.ErrBadMFACode) {
+				logger.Error("AUTH 2fa_confirm code check uid=%d: %v", u.ID, err)
+			}
+			return err == nil
+		},
+		Passkeys: func() *passkeys.Service { return a.Auth.Passkeys },
 		Texts: func(r *http.Request, u *store.User) map[string]string {
 			t := func(key string) string { return a.I18n.T(a.lang(nil, r, u), key) }
-			return map[string]string{
+			return twofa.ConfirmTexts(t, map[string]string{
 				"title":        t("mfa.tg_btn"),
 				"waiting":      t("mfa.tg_waiting"),
 				"denied":       t("mfa.tg_denied"),
@@ -539,7 +591,7 @@ func (a *App) twoFAConfirmHost() twofa.ConfirmHost[*store.User] {
 				"email_sent":   t("tfa_login_email_sent"),
 				"email_wait":   t("mfa.email_wait"),
 				"email_failed": t("mfa.email_failed"),
-			}
+			})
 		},
 		StartTelegram: func(r *http.Request, u *store.User) (string, string, error) {
 			ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
@@ -578,6 +630,18 @@ func (a *App) twoFAConfirmHost() twofa.ConfirmHost[*store.User] {
 
 func (a *App) apiTwoFAConfirmConfig(w http.ResponseWriter, r *http.Request) {
 	a.twoFAConfirmHost().Config(w, r)
+}
+
+func (a *App) apiTwoFAConfirmCode(w http.ResponseWriter, r *http.Request) {
+	a.twoFAConfirmHost().Code(w, r)
+}
+
+func (a *App) apiTwoFAConfirmPasskeyBegin(w http.ResponseWriter, r *http.Request) {
+	a.twoFAConfirmHost().PasskeyBegin(w, r)
+}
+
+func (a *App) apiTwoFAConfirmPasskeyFinish(w http.ResponseWriter, r *http.Request) {
+	a.twoFAConfirmHost().PasskeyFinish(w, r)
 }
 
 func (a *App) apiTwoFAConfirmStart(w http.ResponseWriter, r *http.Request) {

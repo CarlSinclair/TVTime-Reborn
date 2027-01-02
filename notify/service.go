@@ -206,10 +206,8 @@ func (s *Service) prefFor(u *store.User, cat Category, prefs map[string]store.Ch
 	}
 	master := false
 	switch channel {
-	case ChanInApp:
+	case ChanInApp, ChanPush:
 		master = u.NotifyInApp
-	case ChanPush:
-		master = u.NotifyPush
 	case ChanEmail:
 		master = u.NotifyEmail
 	case ChanTelegram:
@@ -223,10 +221,8 @@ func (s *Service) prefFor(u *store.User, cat Category, prefs map[string]store.Ch
 		p = cat.Default
 	}
 	switch channel {
-	case ChanInApp:
+	case ChanInApp, ChanPush:
 		return p.InApp
-	case ChanPush:
-		return p.Push
 	case ChanEmail:
 		return p.Email
 	case ChanTelegram:

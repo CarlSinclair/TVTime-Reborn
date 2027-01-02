@@ -114,7 +114,7 @@ func TestAppKnowsEveryControl(t *testing.T) {
 		t.Logf("report by hand: %v", err)
 	}
 	episode := fmt.Sprintf("/episode/%d", ep)
-	public := []string{"/", "/login", "/register", "/forgot", "/about", "/privacy", "/welcome", "/show/555", "/show/555/season/1", episode}
+	public := []string{"/login", "/register", "/forgot", "/about", "/privacy", "/show/555", "/show/555/season/1", episode}
 	own := []string{"/", "/search", "/search?q=test", "/show/555", "/show/555/season/1", episode, "/shows", "/calendar", "/u/bob", "/u/boss", "/about",
 		"/settings", "/settings?tab=profile", "/settings?tab=account", "/settings?tab=notifications", "/settings?tab=integrations", "/settings?tab=import", "/settings?tab=privacy", "/settings?tab=blocks"}
 	admin := []string{"/admin", "/admin?tab=users", "/admin?tab=servers", "/admin?tab=reports", "/admin?tab=config", "/admin?tab=pages", "/admin?tab=faq", "/admin/audit"}
@@ -169,6 +169,9 @@ func TestAppAnswers(t *testing.T) {
 		t.Errorf("an episode that is marked is nothing to show")
 	}
 
+	if n := kinds(bob.page("/")); n[appui.Tabs] != 0 || n[appui.Text]+n[appui.Card]+n[appui.Button] == 0 {
+		t.Errorf("home without friends: %v", n)
+	}
 	p = bob.page("/api/friends")
 	if f := form(p, "/api/friends/request"); f == nil || f.Then != "/api/friends" {
 		t.Fatalf("no form to add a friend: %+v", f)
@@ -181,12 +184,15 @@ func TestAppAnswers(t *testing.T) {
 	if act := action(bob.page("/api/friends"), "/api/friends/remove"); act == nil || act.Confirm == "" {
 		t.Errorf("a friend cannot be removed: %+v", act)
 	}
+	if n := kinds(bob.page("/")); n[appui.Tabs] != 1 {
+		t.Errorf("home with a friend: %v", n)
+	}
 	if p := bob.page("/api/feed"); len(p.Nodes) == 0 {
 		t.Errorf("the feed says nothing")
 	}
 
 	f := form(settings("notifications"), "/api/notifications/settings")
-	if f == nil || !f.Auto || f.Enc != "json" {
+	if f == nil || !f.Auto || f.Enc == "json" || f.Then != "stay" || f.Done == "" {
 		t.Fatalf("notification settings: %+v", f)
 	}
 	if code, out := bob.post("/api/notifications/timing", map[string]any{"offset_min": -2, "unit_min": 60}); code != 200 {
@@ -300,4 +306,35 @@ func (c *client) send(path string, body any) *appui.Page {
 		c.t.Fatalf("POST %s: %v", path, err)
 	}
 	return &p
+}
+
+// The app opens on the login form, which leads to signing up while that is open.
+func TestAppOpensOnLogin(t *testing.T) {
+	e, _, bob, _ := appSetup(t)
+	c := newClient(t, e.srv.URL)
+	for _, path := range []string{"/", "/welcome"} {
+		if p := c.page(path); p.Go != "/login" {
+			t.Errorf("%s leads to %q", path, p.Go)
+		}
+	}
+	signUp := func(p *appui.Page) (found bool) {
+		p.Walk(func(n *appui.Node) bool {
+			found = found || n.Action != nil && n.Action.Href == "/register"
+			return true
+		})
+		return found
+	}
+	if !signUp(c.page("/login")) {
+		t.Error("the login form has no way to sign up")
+	}
+	if err := e.store.KVSet("signups_closed", "1"); err != nil {
+		t.Fatal(err)
+	}
+	if signUp(c.page("/login")) {
+		t.Error("the login form offers to sign up while that is closed")
+	}
+	bob.t = t
+	if p := bob.page("/"); p.Go != "" || len(p.Nodes) == 0 {
+		t.Errorf("someone signed in must see their home: %+v", p.Go)
+	}
 }

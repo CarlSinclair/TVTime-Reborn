@@ -13,6 +13,8 @@ import (
 	"tvt/logger"
 	"tvt/store"
 	"tvt/youtube"
+
+	"github.com/CarlSinclair/csuit-libs/redis"
 )
 
 const (
@@ -561,17 +563,7 @@ func (s *Syncer) RunYouTube(ctx context.Context) {
 		return
 	}
 	logger.Info("SYNC youtube poller started")
-	s.pollYouTube(ctx)
-	tick := time.NewTicker(youtubePollEvery)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			s.pollYouTube(ctx)
-		}
-	}
+	redis.Every(ctx, "youtube_poll", youtubePollEvery, func() { s.pollYouTube(ctx) })
 }
 
 const youtubeTransientAlertAfter = 3

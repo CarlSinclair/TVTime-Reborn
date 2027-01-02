@@ -34,6 +34,15 @@ func (s *Service) openSecret(sealed string) (string, error) {
 	return secretbox.Open(string(s.Secret), totpLabel, sealed)
 }
 
+// PendingTOTP is the secret of an authenticator that is being set up, empty when
+// none is.
+func (s *Service) PendingTOTP(u *store.User) (string, error) {
+	if u.TOTPEnabled || u.TOTPSecretEnc == "" {
+		return "", nil
+	}
+	return s.openSecret(u.TOTPSecretEnc)
+}
+
 // BeginTOTPSetup stores a fresh, not-yet-enabled secret and returns the
 // otpauth URI and a PNG QR for it.
 func (s *Service) BeginTOTPSetup(u *store.User, issuer string) (secret, uri string, qrPNG []byte, err error) {
@@ -81,9 +90,14 @@ func (s *Service) checkTOTP(u *store.User, code string) (int64, error) {
 
 // EnableTOTP confirms the first code from the authenticator app, turns 2FA on
 // and returns the one-time recovery codes in plaintext.
-func (s *Service) EnableTOTP(u *store.User, code string) ([]string, error) {
+// proven is asked once the code is right, so a mistyped one does not use the
+// proof up.
+func (s *Service) EnableTOTP(u *store.User, code string, proven func() error) ([]string, error) {
 	step, err := s.checkTOTP(u, code)
 	if err != nil {
+		return nil, err
+	}
+	if err := proven(); err != nil {
 		return nil, err
 	}
 	plain, hashes, err := newRecoveryCodes()

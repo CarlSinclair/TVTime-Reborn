@@ -154,6 +154,12 @@ func pageOf(list []Person, limit int) ([]Person, bool) {
 	return list, false
 }
 
+// HasFriends says whether there is anybody whose activity can be shown.
+func (s *Store) HasFriends(userID int64) (bool, error) {
+	list, _, err := s.FriendsPage(userID, 1, 0)
+	return len(list) > 0, err
+}
+
 func (s *Store) FriendsPage(userID int64, limit, offset int) ([]Person, bool, error) {
 	list, err := s.people(personSelect+`CASE WHEN f.requester_id = ? THEN f.addressee_id ELSE f.requester_id END
 	  WHERE f.status = 'accepted' AND (f.requester_id = ? OR f.addressee_id = ?) AND u.is_deactivated = 0 ORDER BY u.username COLLATE NOCASE LIMIT ? OFFSET ?`, userID, userID, userID, limit+1, offset)
@@ -393,31 +399,6 @@ func (s *Store) FriendFeed(viewerID int64, before string, limit int) ([]FeedEven
 		all = all[:limit]
 	}
 	return all, nil
-}
-
-// RecentOpenComments is what a person with no friends sees instead: a sample
-// of recent comments from across the instance that are not spoilers.
-func (s *Store) RecentOpenComments(viewerID int64, limit int) ([]FeedEvent, error) {
-	since := Ts(time.Now().Add(-14 * 24 * time.Hour))
-	rows, err := s.DB.Query(`SELECT c.user_id, u.username, u.display_name, u.avatar_path, s.id, s.tmdb_id, s.name, s.poster_path, e.id, e.season_number, e.episode_number, c.body, c.created_at
-	  FROM comments c JOIN users u ON u.id = c.user_id JOIN episodes e ON e.id = c.episode_id JOIN shows s ON s.id = e.show_id
-	  WHERE `+spoilerFree+` AND u.is_deactivated = 0 AND c.user_id <> ? AND c.created_at > ? AND `+s.notBlocked("c.user_id")+`
-	  ORDER BY RANDOM() LIMIT ?`, viewerID, since, viewerID, viewerID, limit)
-	if err != nil {
-		return nil, fmt.Errorf("open comments uid=%d: %w", viewerID, err)
-	}
-	defer rows.Close()
-	var out []FeedEvent
-	for rows.Next() {
-		ev := FeedEvent{Kind: "comment"}
-		if err := rows.Scan(&ev.UserID, &ev.Username, &ev.DisplayName, &ev.AvatarPath, &ev.ShowID, &ev.ShowTMDB, &ev.ShowName, &ev.PosterPath, &ev.EpisodeID, &ev.Season, &ev.Episode, &ev.Excerpt, &ev.At); err != nil {
-			return nil, err
-		}
-		ev.Excerpt = excerpt(ev.Excerpt, 240)
-		out = append(out, ev)
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].At > out[j].At })
-	return out, rows.Err()
 }
 
 func excerpt(s string, n int) string {

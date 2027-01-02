@@ -34,15 +34,18 @@ func (a *App) sendLink(u *store.User, purpose string) error {
 	if err != nil {
 		return err
 	}
-	link := a.Cfg.BaseURL + "/t/" + purpose + "?token=" + url.QueryEscape(tok)
+	return a.mailLink(u, "mail."+purpose, "mail."+purpose+".body", a.Cfg.BaseURL+"/t/"+purpose+"?token="+url.QueryEscape(tok))
+}
+
+// mailLink emails a link with the subject of kind and the given body text.
+func (a *App) mailLink(u *store.User, kind, body, link string) error {
 	lang := u.Locale
 	if !a.I18n.Has(lang) {
 		lang = i18n.Fallback
 	}
-	subject := a.I18n.T(lang, "mail."+purpose+".subject", a.Cfg.AppName)
-	body := a.I18n.T(lang, "mail."+purpose+".body", a.Cfg.AppName, link)
-	if err := a.Mail.Send(u.Email, subject, body); err != nil {
-		logger.Error("AUTH send %s link uid=%d: %v", purpose, u.ID, err)
+	subject := a.I18n.T(lang, kind+".subject", a.Cfg.AppName)
+	if err := a.Mail.Send(u.Email, subject, a.I18n.T(lang, body, a.Cfg.AppName, link)); err != nil {
+		logger.Error("AUTH send %s uid=%d: %v", body, u.ID, err)
 		return errMailDown
 	}
 	return nil
@@ -358,11 +361,16 @@ func (a *App) apiChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		New  string
-		Code string
+		New    string `json:"new_password"`
+		Repeat string `json:"new_password2"`
+		Code   string `json:"totp_code"`
 	}
 	if err := decode(r, &in); err != nil {
 		a.fail(w, r, err)
+		return
+	}
+	if in.New != in.Repeat {
+		a.fail(w, r, apiErr{http.StatusBadRequest, "acct.err_mismatch"})
 		return
 	}
 	if err := a.allow(a.authLimit, "pw:"+auth.ClientIP(r)); err != nil {

@@ -150,3 +150,14 @@ jobs:
             -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=20 \
             "deploy@$DEPLOY_HOST" "tvt $SHA" < tvt.tar.gz
           shred -u ~/.ssh/id_ed25519 || rm -f ~/.ssh/id_ed25519
+
+  # After the deploy, which reads the checksums this job adds to.
+  apk:
+    needs: [build, deploy]
+    if: ${{ inputs.release == '' }}
+    uses: ./.github/workflows/android.yml
+    with:
+      release: ${{ needs.build.outputs.tag }}
+    secrets: inherit
+    permissions:
+      contents: write

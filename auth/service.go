@@ -269,6 +269,18 @@ func (s *Service) EndSession(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// RevokeOthers signs every device out but the one the request comes from.
+func (s *Service) RevokeOthers(r *http.Request, userID int64) error {
+	uid, sid := s.Cookies.SIDFrom(r)
+	if uid != userID || sid == "" {
+		return fmt.Errorf("revoke others uid=%d: the request has no session to keep", userID)
+	}
+	if err := s.Sessions.RevokeAll(r.Context(), userID, sid); err != nil {
+		return fmt.Errorf("revoke others uid=%d: %w", userID, err)
+	}
+	return nil
+}
+
 func (s *Service) RevokeAll(userID int64) error {
 	if err := s.Sessions.RevokeAll(context.Background(), userID, ""); err != nil {
 		return fmt.Errorf("revoke all uid=%d: %w", userID, err)

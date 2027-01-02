@@ -82,6 +82,7 @@
     }
   };
 
+  window.appSoftRefresh = () => refresh();
   const refresh = () =>
     navigate(window.location.pathname + window.location.search, { push: false, y: window.scrollY, fresh: true }).catch((err) => {
       console.error("page refresh failed, reloading", err);
@@ -119,6 +120,13 @@
     document.querySelectorAll("dialog[open]").forEach((dlg) => dlg.close());
     const dialog = document.getElementById("m-recovery");
     if (dialog) dialog.showModal();
+  };
+
+  const closeHashModal = (el) => {
+    if (!el.closest(".modal-content") || !window.location.hash) return;
+    const y = window.scrollY;
+    window.location.hash = "";
+    window.scrollTo(0, y);
   };
 
   document.addEventListener("click", (event) => {
@@ -161,6 +169,11 @@
     if (!data) return;
     const parentDialog = form.closest("dialog");
     if (parentDialog) parentDialog.close();
+    closeHashModal(form);
+    if ("telegramLink" in form.dataset) {
+      waitTelegram(data.url);
+      return;
+    }
     if (data.mail_sent === false) toast(t("mail_failed"), "error");
     if (data.recovery_codes) {
       showRecovery(data.recovery_codes);
@@ -170,9 +183,12 @@
     if (data.redirect) {
       go(data);
     } else if (form.dataset.reload) {
-      toast(form.dataset.success || t("saved"), "ok");
+      if (!form.dataset.then) toast(form.dataset.success || t("saved"), "ok");
       if ("fullReload" in form.dataset) window.location.reload();
-      else refresh();
+      else {
+        await refresh();
+        if (form.dataset.then) window.location.hash = form.dataset.then;
+      }
     } else if (form.dataset.success) {
       toast(form.dataset.success, "ok");
       form.reset();
@@ -212,6 +228,15 @@
       });
       document.body.appendChild(dlg);
       dlg.showModal();
+    });
+
+  const askText = (title, message) =>
+    new Promise((resolve) => {
+      window.ui.prompt(message, "", resolve, {
+        title,
+        actionLabel: title,
+        onCancel: () => resolve(null),
+      });
     });
 
   const askUpto = (missing) =>
@@ -516,46 +541,50 @@
     return api("/api/push/unsubscribe", { endpoint });
   };
 
-  const saveNotifications = () => {
-    const master = {};
-    document.querySelectorAll("[data-master]").forEach((box) => {
-      master[box.dataset.master] = box.checked;
-    });
-    const prefs = {};
-    document.querySelectorAll("[data-cat]").forEach((box) => {
-      prefs[box.dataset.cat] = prefs[box.dataset.cat] || {};
-      prefs[box.dataset.cat][box.dataset.ch] = box.checked;
-    });
-    return api("/api/notifications/settings", { master, prefs });
+  const sendSwap = async (form) => {
+    const body = new URLSearchParams(new FormData(form));
+    let res;
+    try {
+      res = await fetch(form.action, {
+        method: "POST",
+        headers: { "X-CSRF-Token": csrf, Accept: "application/json" },
+        body,
+        credentials: "same-origin",
+      });
+    } catch (err) {
+      console.error("network error", form.action, err);
+      throw new Error(t("network_error"));
+    }
+    return parse(res, form.action);
   };
 
-  const togglePush = async (el) => {
-    if (el.checked && !pushSupported()) {
-      el.checked = false;
-      toast(t("push_unsupported"), "error");
+  document.addEventListener("submit", async (event) => {
+    const form = event.target.closest("form[data-swap]");
+    if (!form || event.defaultPrevented) return;
+    event.preventDefault();
+    const data = await run(event.submitter, () => sendSwap(form));
+    if (data) toast(form.dataset.swapOk || t("saved"), "ok");
+  });
+
+  document.addEventListener("change", async (event) => {
+    const box = event.target;
+    const form = box.closest("form[data-swap][data-auto]");
+    if (!form) return;
+    const data = await run(null, () => sendSwap(form));
+    if (!data) {
+      box.checked = !box.checked;
       return;
     }
-    const ok = await run(null, async () => {
-      if (el.checked) await subscribePush();
-      else await unsubscribePush();
-      await saveNotifications();
-      return true;
-    });
-    if (!ok) {
-      el.checked = !el.checked;
-      return;
+    toast(form.dataset.swapOk || t("saved"), "ok");
+    if (box.name === "chan" && box.value === "inapp" && pushSupported()) {
+      await run(null, () => (box.checked ? subscribePush() : unsubscribePush()));
     }
-    toast(t("saved"), "ok");
-    refresh();
-  };
+  });
 
   let tgPoll = null;
-  const telegramConnect = async (el) => {
-    const data = await run(el, () => api("/api/account/telegram/link-token"));
-    if (!data) return;
-    window.location.href = data.url;
-    const waiting = document.getElementById("telegram-waiting");
-    if (waiting) waiting.hidden = false;
+  const waitTelegram = (url) => {
+    window.location.href = url;
+    toast(t("telegram_waiting"));
     clearInterval(tgPoll);
     const started = Date.now();
     tgPoll = setInterval(async () => {
@@ -681,11 +710,6 @@
       if (data) go(data);
       return;
     }
-    if ("logoutEverywhere" in d) {
-      const data = await run(el, () => api("/api/account/logout-everywhere"));
-      if (data) go(data);
-      return;
-    }
     if ("resendVerify" in d) {
       const data = await run(el, () => api("/api/auth/resend-verify"));
       if (data) toast(t("verify_sent"), "ok");
@@ -775,7 +799,7 @@
       return;
     }
     if ("reportUser" in d) {
-      const reason = window.prompt(t("report_user_reason"));
+      const reason = await askText(t("report_abuse"), t("report_user_reason"));
       if (reason === null) return;
       const data = await run(el, () => api("/api/users/report", { username: d.reportUser, reason }));
       if (data) toast(t("reported"), "ok");
@@ -987,21 +1011,9 @@
       if (data) refresh();
       return;
     }
-    if (el.id === "telegram-connect") return telegramConnect(el);
-    if ("telegramUnlinkChat" in d) {
-      const data = await run(el, () => api("/api/account/telegram/unlink-chat"));
-      if (data) refresh();
-      return;
-    }
-    if ("telegramUnlink" in d) {
-      if (!(await confirmDialog(t("telegram_unlink_confirm")))) return;
-      const data = await run(el, () => api("/api/account/telegram/unlink"));
-      if (data) refresh();
-      return;
-    }
-    if ("testChannel" in d) {
-      const data = await run(el, () => api("/api/notifications/test", { channel: d.testChannel }));
-      if (data) toast(t("test_sent"), "ok");
+    if (el.id === "import-retry") {
+      const data = await run(el, () => api("/api/import/retry"));
+      if (data) pollImport();
       return;
     }
     if (el.id === "timing-save") {
@@ -1045,14 +1057,6 @@
       select.dispatchEvent(new Event("change", { bubbles: true }));
       return;
     }
-    if (el.id === "twofa-start") {
-      const data = await run(el, () => api("/api/account/2fa/setup"));
-      if (!data) return;
-      document.getElementById("twofa-qr").src = data.qr;
-      document.getElementById("twofa-secret").textContent = data.secret;
-      document.getElementById("m-twofa").showModal();
-      return;
-    }
     if (el.id === "recovery-copy") {
       const text = document.getElementById("recovery-codes").textContent;
       try {
@@ -1066,12 +1070,6 @@
     }
     if (el.id === "recovery-done") {
       refresh();
-      return;
-    }
-    if ("passkeyDelete" in d) {
-      if (!(await confirmDialog(t("passkey_remove_confirm")))) return;
-      const data = await run(el, () => api("/api/account/passkey/" + d.passkeyDelete + "/delete"));
-      if (data) refresh();
       return;
     }
     if ("removeMedia" in d) {
@@ -1101,25 +1099,6 @@
       sync();
     }
 
-    const twofaConfirm = document.getElementById("twofa-confirm");
-    if (twofaConfirm) {
-      twofaConfirm.addEventListener("submit", async (event) => {
-        event.preventDefault();
-        const errBox = twofaConfirm.querySelector(".form-error");
-        errBox.hidden = true;
-        const submit = twofaConfirm.querySelector('[type="submit"]');
-        const data = await run(submit, async () => {
-          try {
-            return await api("/api/account/2fa/enable", formBody(twofaConfirm));
-          } catch (err) {
-            errBox.textContent = err.message;
-            errBox.hidden = false;
-            throw err;
-          }
-        });
-        if (data) showRecovery(data.recovery_codes);
-      });
-    }
   });
 
   document.addEventListener("change", async (event) => {
@@ -1146,15 +1125,6 @@
     } else if (el.id === "settings-tz") {
       const data = await run(el, () => api("/api/account/timezone", { timezone: el.value }));
       if (data) toast(t("saved"), "ok");
-    } else if (el.id === "ch-push") {
-      togglePush(el);
-    } else if (el.matches("[data-master], [data-cat]")) {
-      const data = await run(null, saveNotifications);
-      if (data) {
-        toast(t("saved"), "ok");
-      } else {
-        el.checked = !el.checked;
-      }
     } else if (el.matches("[data-upload]")) {
       const file = el.files && el.files[0];
       if (!file) return;
@@ -1224,8 +1194,16 @@
     un.forEach((item) => {
       const li = document.createElement("li");
       li.textContent = item.name + " (" + t("import_reason_" + item.reason) + ")";
+      if (item.key) {
+        const fix = document.createElement("a");
+        fix.className = "import-fix";
+        fix.href = "/import/match?show=" + encodeURIComponent(item.key);
+        fix.textContent = t("import_fix");
+        li.append(" ", fix);
+      }
       list.appendChild(li);
     });
+    document.getElementById("import-retry").hidden = !job.retry;
     return job.active;
   };
 
@@ -1608,7 +1586,7 @@
         localizeTimes(list);
         if (!before) {
           note.hidden = data.mode === "friends";
-          note.textContent = t(data.mode === "suggested" ? "feed_no_friends" : "feed_none");
+          note.textContent = t("feed_none");
         }
         cursor = data.next || "";
         more.hidden = !cursor;
@@ -1698,6 +1676,15 @@
       return b;
     };
 
+    const iconButton = (name, label, onClick) => {
+      const b = button("", onClick);
+      b.className = "icon-act" + (name === "fa-trash" ? " danger" : "");
+      b.setAttribute("aria-label", label);
+      b.title = label;
+      b.appendChild(icon(name));
+      return b;
+    };
+
     const load = async (append) => {
       let data;
       try {
@@ -1735,7 +1722,7 @@
     const report = async (b, id, reportKind) => {
       let reason = "";
       if (reportKind === "abuse") {
-        reason = window.prompt(t("report_reason"));
+        reason = await askText(t("report_abuse"), t("report_reason"));
         if (reason === null) return false;
       }
       const data = await run(b, () => api("/api/comments/" + id + "/report", { kind: reportKind, reason }));
@@ -1897,7 +1884,7 @@
         if (logged) {
           actions.appendChild(
             button(t("report_abuse"), async (b) => {
-              const reason = window.prompt(t("report_reason"));
+              const reason = await askText(t("report_abuse"), t("report_reason"));
               if (reason === null) return;
               const data = await run(b, () => api("/api/remote-comments/" + -c.id + "/report", { reason }));
               if (data) toast(t("reported"), "ok");
@@ -1912,9 +1899,9 @@
           );
         }
       } else if (c.mine) {
-        actions.appendChild(button(t("edit"), () => editForm(c, body)));
+        actions.appendChild(iconButton("fa-pen", t("edit"), () => editForm(c, body)));
         actions.appendChild(
-          button(t("delete"), async (b) => {
+          iconButton("fa-trash", t("delete"), async (b) => {
             if (!(await confirmDialog(t("delete_confirm"), t("delete")))) return;
             const data = await run(b, () => api("/api/comments/" + c.id + "/delete"));
             if (data) reload();
@@ -1951,7 +1938,7 @@
       }
       if (admin && !c.mine && !c.host) {
         actions.appendChild(
-          button(t("admin_delete"), async (b) => {
+          iconButton("fa-trash", t("admin_delete"), async (b) => {
             if (!(await confirmDialog(t("delete_confirm"), t("delete")))) return;
             const data = await run(b, () => api("/api/admin/comments/" + c.id + "/delete"));
             if (data) reload();
@@ -2156,13 +2143,13 @@
           await api("/api/account/push/device", { endpoint: reg.endpoint, keys: { p256dh: reg.p256dh, auth: reg.auth } });
           await callShell("push", "ack");
           toast(t("int_push_done"), "ok");
-        } else if (kind === "yt-connect") {
+        } else if (kind === "youtube-connect") {
           await callShell("youtube", "signin");
-          toast(t("int_yt_signed_in"), "ok");
+          toast(t("int_synced"), "ok");
           await showStatus();
-        } else if (kind === "yt-sync") {
+        } else if (kind === "youtube-sync") {
           await syncYouTube();
-          toast(t("int_yt_synced"), "ok");
+          toast(t("int_synced"), "ok");
         } else if (kind === "scrobble-access") {
           await callShell("scrobble", "open_access");
         } else if (kind === "scrobble-sync") {
@@ -2267,50 +2254,10 @@
       });
     }
 
-    const passkeyAdd = document.getElementById("passkey-add");
-    if (passkeyAdd) {
-      if (!passkeysSupported()) {
-        passkeyAdd.disabled = true;
-        passkeyAdd.textContent = t("passkey_unsupported");
-      }
-      passkeyAdd.addEventListener("click", async () => {
-        passkeyAdd.disabled = true;
-        const name = (document.getElementById("passkey-name") || {}).value || "";
-        try {
-          const begin = await api("/api/account/passkey/begin");
-          const cred = await navigator.credentials.create({ publicKey: PublicKeyCredential.parseCreationOptionsFromJSON(begin.options.publicKey) });
-          await api("/api/account/passkey/finish?name=" + encodeURIComponent(name.trim()), cred.toJSON());
-          toast(t("passkey_added"), "ok");
-          refresh();
-        } catch (err) {
-          passkeyAdd.disabled = false;
-          toast(passkeyError(err), "error");
-        }
-      });
-    }
-
     const commentsRoot = document.getElementById("comments");
     if (commentsRoot) initComments(commentsRoot);
 
-    const pushBox = document.getElementById("channels-box");
-    if (pushBox && pushSupported()) {
-      navigator.serviceWorker.ready
-        .then((reg) => reg.pushManager.getSubscription())
-        .then((sub) => {
-          const on = document.getElementById("push-enable");
-          const off = document.getElementById("push-disable");
-          if (sub) {
-            on.hidden = true;
-            off.hidden = false;
-          }
-        })
-        .catch((err) => console.warn("push state check failed", err));
-    } else if (pushBox) {
-      const on = document.getElementById("push-enable");
-      if (on) on.disabled = true;
-      const sub = document.getElementById("push-count");
-      if (sub) sub.textContent = t("push_unsupported");
-    }
+    if (window.tfaConfirmScan) window.tfaConfirmScan();
   });
 
   const runPageInits = () => pageInits.forEach((fn) => fn());
@@ -2321,6 +2268,7 @@
   const softLink = (a, event) => {
     if (event && (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) return false;
     if (!a || !a.href || (a.target && a.target !== "_self") || a.hasAttribute("download") || "noAjax" in a.dataset) return false;
+    if ((a.getAttribute("href") || "").startsWith("#")) return false;
     const url = new URL(a.href, window.location.href);
     if (url.origin !== window.location.origin || !softPath(url.pathname)) return false;
     if (url.pathname === window.location.pathname && url.search === window.location.search && url.hash) return false;

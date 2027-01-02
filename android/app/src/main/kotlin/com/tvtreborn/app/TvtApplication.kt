@@ -12,7 +12,8 @@ class TvtApplication : Application() {
             ShellConfig(
                 appName = getString(R.string.app_name),
                 hostPrefix = "https://",
-                hostSuffix = ".carl-sinclair.com",
+                hostSuffix = "",
+                fullDomain = true,
                 pushChannelName = getString(R.string.push_channel),
                 bottomNavPaths = listOf("/", "/shows", "/calendar"),
                 mediaScrobble = true,

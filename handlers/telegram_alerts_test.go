@@ -1,15 +1,17 @@
 package handlers_test
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 )
 
 func (e *env) setTelegramMaster(c *client, on bool) (int, map[string]any) {
-	return c.post("/api/notifications/settings", map[string]any{
-		"master": map[string]bool{"in_app": true, "push": false, "email": false, "telegram": on},
-		"prefs":  map[string]any{},
-	})
+	v := url.Values{"chan": {"inapp"}}
+	if on {
+		v.Add("chan", "telegram")
+	}
+	return c.form("/api/notifications/settings", v)
 }
 
 func TestTurningTelegramOnConfirmsOncePerFiveMinutes(t *testing.T) {

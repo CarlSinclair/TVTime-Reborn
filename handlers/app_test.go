@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -147,6 +148,26 @@ func (c *client) post(path string, body any) (int, map[string]any) {
 	buf, _ := json.Marshal(body)
 	req, _ := http.NewRequest("POST", c.base+path, bytes.NewReader(buf))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-CSRF-Token", c.csrf())
+	resp, err := c.http.Do(req)
+	if err != nil {
+		c.t.Fatalf("POST %s: %v", path, err)
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	raw, _ := io.ReadAll(resp.Body)
+	if err := json.Unmarshal(raw, &out); err != nil {
+		c.t.Fatalf("POST %s: bad json %q", path, raw)
+	}
+	return resp.StatusCode, out
+}
+
+// form sends what a form of the shared pages does.
+func (c *client) form(path string, v url.Values) (int, map[string]any) {
+	c.t.Helper()
+	req, _ := http.NewRequest("POST", c.base+path, strings.NewReader(v.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Accept", "application/json")
 	req.Header.Set("X-CSRF-Token", c.csrf())
 	resp, err := c.http.Do(req)
 	if err != nil {

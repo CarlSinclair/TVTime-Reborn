@@ -47,6 +47,9 @@ func (b bag) encode() string {
 // tests and tools; the server reads fields through the Service.
 func BagField(cookieValue, field string) string { return decodeBag(cookieValue)[field] }
 
+// SessionToken is the token of the session the request comes from.
+func (s *Service) SessionToken(r *http.Request) string { return s.field(r, fieldSession) }
+
 func (s *Service) field(r *http.Request, name string) string {
 	c, err := r.Cookie(CookieSession)
 	if err != nil {

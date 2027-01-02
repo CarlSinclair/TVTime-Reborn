@@ -192,84 +192,25 @@ func (a *App) apiNotificationsStream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (a *App) apiNotificationSettings(w http.ResponseWriter, r *http.Request) {
-	u, err := a.needUser(r)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	var in struct {
-		Master map[string]bool            `json:"master"`
-		Prefs  map[string]map[string]bool `json:"prefs"`
-	}
-	if err := decode(r, &in); err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	if in.Master[notify.ChanTelegram] && u.TelegramChatID == "" {
-		a.fail(w, r, apiErr{http.StatusBadRequest, "err.telegram_not_linked"})
-		return
-	}
-	if in.Master[notify.ChanEmail] && !(u.Email != "" && u.EmailVerified) {
-		a.fail(w, r, apiErr{http.StatusBadRequest, "err.email_not_verified"})
-		return
-	}
-	if in.Master[notify.ChanPush] {
-		devices, err := webpush.CountSubscriptions(u.ID)
-		if err != nil {
-			a.fail(w, r, err)
-			return
-		}
-		if devices == 0 {
-			a.fail(w, r, apiErr{http.StatusBadRequest, "err.push_not_enabled"})
-			return
-		}
-	}
-	if in.Master[notify.ChanTelegram] && !u.NotifyTelegram {
-		if err := a.confirmTelegramOn(r.Context(), u); err != nil {
-			a.fail(w, r, err)
-			return
-		}
-	}
-	if err := a.Store.SetNotifyFlags(u.ID, in.Master[notify.ChanInApp], in.Master[notify.ChanPush], in.Master[notify.ChanEmail], in.Master[notify.ChanTelegram]); err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	prefs := map[string]store.ChannelPref{}
-	for _, cat := range notify.Categories {
-		if cat.AdminOnly && !u.IsAdmin {
-			continue
-		}
-		p := in.Prefs[cat.ID]
-		cp := store.ChannelPref{InApp: p[notify.ChanInApp], Push: p[notify.ChanPush], Email: p[notify.ChanEmail], Telegram: p[notify.ChanTelegram]}
-		if cat.Security {
-			cp.InApp, cp.Email = true, true
-		}
-		prefs[cat.ID] = cp
-	}
-	if err := a.Store.SaveNotificationPrefs(u.ID, prefs); err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	a.okJSON(w, nil)
-}
-
 func (a *App) apiNotificationTest(w http.ResponseWriter, r *http.Request) {
 	u, err := a.needUser(r)
 	if err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	var in struct{ Channel string }
-	if err := decode(r, &in); err != nil {
-		a.fail(w, r, err)
-		return
-	}
+	channel := storedChannel[r.FormValue("channel")]
 	if err := a.allow(a.mailLimit, "ntest:"+itoa(u.ID)); err != nil {
 		a.fail(w, r, err)
 		return
 	}
-	switch err := a.Notif.SendTest(u, in.Channel); {
+	err = a.Notif.SendTest(u, channel)
+	if err == nil && channel == notify.ChanInApp {
+		// Nobody who has the page open here needs a device for it as well.
+		if err = a.Notif.SendTest(u, notify.ChanPush); errors.Is(err, notify.ErrNoPushDevices) {
+			err = nil
+		}
+	}
+	switch {
 	case err == nil:
 		a.okJSON(w, nil)
 	case errors.Is(err, notify.ErrEmailUnavailable):
@@ -281,7 +222,7 @@ func (a *App) apiNotificationTest(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, notify.ErrUnknownChannel):
 		a.fail(w, r, errBadRequest)
 	default:
-		logger.Error("NOTIFY test channel=%s uid=%d: %v", in.Channel, u.ID, err)
+		logger.Error("NOTIFY test channel=%s uid=%d: %v", channel, u.ID, err)
 		a.fail(w, r, apiErr{http.StatusBadGateway, "err.notify_test_failed"})
 	}
 }

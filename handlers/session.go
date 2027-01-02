@@ -172,7 +172,7 @@ func (a *App) apiTOTPEnable(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	codes, err := a.Auth.EnableTOTP(u, in.Code)
+	codes, err := a.Auth.EnableTOTP(u, in.Code, func() error { return a.requireConnectProof(u) })
 	if err != nil {
 		if errors.Is(err, auth.ErrBadMFACode) {
 			a.fail(w, r, apiErr{http.StatusBadRequest, "err.mfa_bad_code"})
@@ -204,7 +204,10 @@ func (a *App) apiTOTPDisable(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	var in struct{ Password, Code string }
+	var in struct {
+		Password string
+		Code     string `json:"totp_code"`
+	}
 	if err := decode(r, &in); err != nil {
 		a.fail(w, r, err)
 		return
@@ -242,7 +245,10 @@ func (a *App) apiRecoveryRegenerate(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	var in struct{ Code string }
+	var in struct {
+		Password string
+		Code     string `json:"totp_code"`
+	}
 	if err := decode(r, &in); err != nil {
 		a.fail(w, r, err)
 		return
@@ -254,6 +260,12 @@ func (a *App) apiRecoveryRegenerate(w http.ResponseWriter, r *http.Request) {
 	if err := a.allow(a.mfaLimit, "mfa-regen:"+itoa(u.ID)); err != nil {
 		a.fail(w, r, err)
 		return
+	}
+	if u.HasPassword() {
+		if err := a.requireReauth(u, in.Password, ""); err != nil {
+			a.fail(w, r, err)
+			return
+		}
 	}
 	if err := a.Auth.VerifySecondFactor(u, in.Code); err != nil {
 		a.fail(w, r, apiErr{http.StatusUnauthorized, "err.mfa_bad_code"})

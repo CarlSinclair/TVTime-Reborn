@@ -12,7 +12,7 @@ import (
 )
 
 func (a *App) appShows(r *appui.RuleSet) {
-	r.Drop = append(r.Drop, "#home-upcoming", "#home-feed", ".legend")
+	r.Drop = append(r.Drop, "[data-tabbed]#home-upcoming", "#home-feed", ".legend")
 	r.Nodes = append(r.Nodes,
 		appui.NodeRule{Sel: ".tabs", Do: appTabs},
 		appui.NodeRule{Sel: ".season-links", Do: appSeasons},
@@ -109,9 +109,7 @@ func (a *App) appFeed(r *http.Request, got map[string]any, rules *appui.RuleSet)
 	}
 	p.Title = ""
 	first := r.URL.Query().Get("before") == ""
-	if first && appui.Str(got, "mode") == "suggested" {
-		p.Nodes = append([]*appui.Node{appui.Muted(t("js.feed_no_friends"))}, p.Nodes...)
-	} else if first && len(p.Nodes) == 0 {
+	if first && len(p.Nodes) == 0 {
 		p.Nodes = append(p.Nodes, appui.Muted(t("js.feed_none")))
 	}
 	if next := appui.Str(got, "next"); next != "" {

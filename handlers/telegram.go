@@ -47,6 +47,10 @@ func (a *App) apiTelegramLinkToken(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
+	if err := a.requireConnectProof(u); err != nil {
+		a.fail(w, r, err)
+		return
+	}
 	b := make([]byte, 12)
 	if _, err := rand.Read(b); err != nil {
 		a.fail(w, r, err)
@@ -74,9 +78,29 @@ func (a *App) apiTelegramStatus(w http.ResponseWriter, r *http.Request) {
 	a.okJSON(w, map[string]any{"chat_linked": fresh.TelegramChatID != "", "identity_linked": fresh.TelegramID != 0, "username": fresh.TelegramUsername})
 }
 
+// pageTelegramPhoto is the profile photo of the reader's own Telegram account.
+func (a *App) pageTelegramPhoto(w http.ResponseWriter, r *http.Request) {
+	u, err := a.needUser(r)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if u.TelegramChatID == "" || !a.Bot.Configured() {
+		http.NotFound(w, r)
+		return
+	}
+	if err := a.tgPhotos.Serve(w, r, a.Bot, u.TelegramChatID); err != nil {
+		logger.Error("TELEGRAM photo uid=%d: %v", u.ID, err)
+	}
+}
+
 func (a *App) apiTelegramUnlinkChat(w http.ResponseWriter, r *http.Request) {
 	u, err := a.needUser(r)
 	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if err := a.requireSecondFactor(u, ""); err != nil {
 		a.fail(w, r, err)
 		return
 	}
@@ -97,6 +121,10 @@ func (a *App) apiTelegramUnlinkIdentity(w http.ResponseWriter, r *http.Request) 
 	}
 	if !u.HasPassword() && !(u.Email != "" && u.EmailVerified) {
 		a.fail(w, r, apiErr{http.StatusBadRequest, "err.last_login_method"})
+		return
+	}
+	if err := a.requireSecondFactor(u, ""); err != nil {
+		a.fail(w, r, err)
 		return
 	}
 	if err := a.Store.UnlinkTelegram(u.ID); err != nil {

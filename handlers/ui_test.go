@@ -73,7 +73,7 @@ func TestSettingsPagesUseModalsAndRealValues(t *testing.T) {
 	e := newEnv(t)
 	c := e.signup(t, "modal", true)
 	_, acc := c.get("/settings?tab=account")
-	for _, want := range []string{`data-modal-open="m-email"`, `data-modal-open="m-password"`, `id="twofa-start"`, "<dialog", `class="panel danger"`} {
+	for _, want := range []string{`href="#modal-email"`, `href="#modal-password"`, `data-then="#modal-totp-setup"`, "<dialog", `card-danger`, `id="passkeys-card"`, `id="sessions-card"`} {
 		if !strings.Contains(acc, want) {
 			t.Errorf("account page misses %s", want)
 		}

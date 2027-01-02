@@ -5,17 +5,13 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 
 	"tvt/auth"
 	"tvt/logger"
-	"tvt/store"
 
 	"github.com/CarlSinclair/csuit-libs/twofa"
 )
-
-const maxPasskeys = 10
 
 func (a *App) passkeyFail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
@@ -106,15 +102,6 @@ func (a *App) apiPasskeyAddBegin(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	have, err := a.Auth.Passkeys.List(u.ID)
-	if err != nil {
-		a.fail(w, r, err)
-		return
-	}
-	if len(have) >= maxPasskeys {
-		a.fail(w, r, errBadRequest)
-		return
-	}
 	options, err := a.Auth.BeginPasskeyRegistration(r, u)
 	if err != nil {
 		a.passkeyFail(w, r, err)
@@ -150,9 +137,9 @@ func (a *App) apiPasskeyDelete(w http.ResponseWriter, r *http.Request) {
 		a.fail(w, r, err)
 		return
 	}
-	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	id, err := rowID(r)
 	if err != nil {
-		a.fail(w, r, errNotFound)
+		a.fail(w, r, err)
 		return
 	}
 	have, err := a.Auth.Passkeys.List(u.ID)
@@ -164,6 +151,10 @@ func (a *App) apiPasskeyDelete(w http.ResponseWriter, r *http.Request) {
 	otherMethod := u.HasPassword() || (u.Email != "" && u.EmailVerified) || u.TelegramID != 0
 	if n <= 1 && !otherMethod {
 		a.fail(w, r, apiErr{http.StatusBadRequest, "err.passkey_last_method"})
+		return
+	}
+	if err := a.requireSecondFactor(u, ""); err != nil {
+		a.fail(w, r, err)
 		return
 	}
 	if err := a.Auth.Passkeys.Delete(u.ID, id); err != nil {
@@ -185,27 +176,37 @@ func (a *App) passkeyHost() string {
 	return strings.ToLower(u.Hostname())
 }
 
-type PasskeyRow struct {
-	ID        int64
-	Name      string
-	CreatedAt string
-	LastUsed  string
-	Host      string
-	Stale     bool
+// rowID is the row a button of the account page is about.
+func rowID(r *http.Request) (int64, error) {
+	var in struct {
+		ID int64 `json:"id,string"`
+	}
+	if err := decode(r, &in); err != nil {
+		return 0, err
+	}
+	return in.ID, nil
 }
 
-func (a *App) passkeyRows(u *store.User) ([]PasskeyRow, error) {
-	infos, err := a.Auth.Passkeys.ListFor(u.ID, a.passkeyHost())
+// apiSessionRevoke signs one other device out.
+func (a *App) apiSessionRevoke(w http.ResponseWriter, r *http.Request) {
+	u, err := a.needUser(r)
 	if err != nil {
-		return nil, err
+		a.fail(w, r, err)
+		return
 	}
-	out := make([]PasskeyRow, 0, len(infos))
-	for _, i := range infos {
-		row := PasskeyRow{ID: i.ID, Name: i.Name, CreatedAt: i.CreatedAt.Format("2006-01-02 15:04:05"), Host: i.Host, Stale: i.Stale}
-		if i.LastUsedAt.Valid {
-			row.LastUsed = i.LastUsedAt.Time.Format("2006-01-02 15:04:05")
+	id, err := rowID(r)
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+	if err := a.Auth.Passkeys.RevokeSession(u.ID, id); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			a.fail(w, r, errNotFound)
+			return
 		}
-		out = append(out, row)
+		a.fail(w, r, err)
+		return
 	}
-	return out, nil
+	a.audit(r, "ACCOUNT session_revoked uid=%d id=%d", u.ID, id)
+	a.okJSON(w, nil)
 }

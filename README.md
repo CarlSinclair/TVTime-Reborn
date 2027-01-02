@@ -97,7 +97,7 @@ signed HTTP POSTs to an inbox. Everything after that differs.
 | Relationship | Mutual friendship, accepted by both people | One-way follow |
 | Data kept elsewhere | Short leases: 14 days for activity, one day for comments (re-confirmed by the home server); a deleted comment answers "gone" | Kept until a Delete arrives, which receivers may ignore |
 | Vocabulary | A few small fixed messages (friend request, accept, end, activity, retract, comment, comment withdrawal, rename, report, lease renewal) | JSON-LD activity streams: a large open vocabulary |
-| Signing key | One Ed25519 key per server, pinned on first contact | A key per person (usually RSA) fetched from each actor document |
+| Signing key | One ML-DSA-87 (post-quantum) key per server, pinned on first contact | A key per person (usually RSA) fetched from each actor document |
 | Fetching | Servers only talk to allow-listed servers and servers where someone has a friend | Servers fetch actors, collections and remote objects from anywhere |
 | Spoilers | Spoiler-tagged comments are sent flagged as spoilers and hidden behind the same spoiler cover; episodes are named in activity only to friends who have seen them | Content-warning field exists, but nothing enforces it |
 

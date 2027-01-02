@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"errors"
+	"github.com/CarlSinclair/csuit-libs/appui"
 	"github.com/CarlSinclair/csuit-libs/authkit"
 	"github.com/CarlSinclair/csuit-libs/csrfkit"
 	"github.com/CarlSinclair/csuit-libs/passkeys"
@@ -43,6 +44,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.Handle("GET /static/", http.StripPrefix("/static/", cacheControl(files)))
 	mux.Handle("GET "+twofa.ConfirmJSPath, twofa.ConfirmJSHandler())
 	mux.Handle("GET "+twofa.TelegramJSPath, twofa.TelegramJSHandler())
+	mux.Handle("GET "+twofa.PasskeyStepJSPath, twofa.PasskeyStepJSHandler())
 	mux.HandleFunc("GET /sw.js", a.serviceWorker)
 	mux.HandleFunc("GET /manifest.webmanifest", a.manifest)
 	mux.HandleFunc("/.well-known/security.txt", HandleSecurityTxt)
@@ -132,6 +134,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/auth/magic/consume", a.apiMagicConsume)
 	mux.HandleFunc("POST /api/auth/reset/consume", a.apiResetConsume)
 	mux.HandleFunc("GET /api/auth/forgot/code", a.apiResetCode)
+	mux.HandleFunc("POST /api/auth/forgot/passkey", a.apiResetPasskey)
 	mux.HandleFunc("POST /api/auth/2fa", a.apiMFAVerify)
 	mux.HandleFunc("GET /api/auth/2fa/telegram/start", a.apiTwoFATelegramStart)
 	mux.HandleFunc("GET /api/auth/2fa/telegram/poll", a.apiTwoFAPoll)
@@ -148,7 +151,8 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/auth/2fa/passkey/finish", a.apiPasskeyStepFinish)
 	mux.HandleFunc("POST /api/account/passkey/begin", a.apiPasskeyAddBegin)
 	mux.HandleFunc("POST /api/account/passkey/finish", a.apiPasskeyAddFinish)
-	mux.HandleFunc("POST /api/account/passkey/{id}/delete", a.apiPasskeyDelete)
+	mux.HandleFunc("POST /api/account/passkey/delete", a.apiPasskeyDelete)
+	mux.HandleFunc("POST /api/account/session/revoke", a.apiSessionRevoke)
 
 	mux.HandleFunc("POST /api/account/locale", a.apiSetLocale)
 	mux.HandleFunc("POST /api/account/password", a.apiChangePassword)
@@ -162,12 +166,16 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/account/2fa/disable", a.apiTOTPDisable)
 	mux.HandleFunc("POST /api/account/2fa/prefs", a.apiTwoFAPrefs)
 	mux.HandleFunc("GET /api/account/2fa/confirm/config", a.apiTwoFAConfirmConfig)
+	mux.HandleFunc("POST /api/account/2fa/confirm/code", a.apiTwoFAConfirmCode)
+	mux.HandleFunc("POST /api/account/2fa/confirm/passkey/begin", a.apiTwoFAConfirmPasskeyBegin)
+	mux.HandleFunc("POST /api/account/2fa/confirm/passkey/finish", a.apiTwoFAConfirmPasskeyFinish)
 	mux.HandleFunc("GET /api/account/2fa/confirm/start", a.apiTwoFAConfirmStart)
 	mux.HandleFunc("GET /api/account/2fa/confirm/poll", a.apiTwoFAConfirmPoll)
 	mux.HandleFunc("GET /api/account/2fa/confirm/email/send", a.apiTwoFAConfirmEmailSend)
 	mux.HandleFunc("POST /api/account/2fa/recovery", a.apiRecoveryRegenerate)
 	mux.HandleFunc("POST /api/account/telegram/link-token", a.apiTelegramLinkToken)
 	mux.HandleFunc("GET /api/account/telegram/status", a.apiTelegramStatus)
+	mux.HandleFunc("GET /account/telegram/photo", a.pageTelegramPhoto)
 	mux.HandleFunc("POST /api/account/telegram/unlink-chat", a.apiTelegramUnlinkChat)
 	mux.HandleFunc("POST /api/account/telegram/unlink", a.apiTelegramUnlinkIdentity)
 	mux.HandleFunc("POST /api/telegram/webhook", a.handleTelegramWebhook)
@@ -182,6 +190,9 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/import/tvtime", a.apiImportTVTime)
 	mux.HandleFunc("POST /api/import/youtube", a.apiImportYouTube)
 	mux.HandleFunc("GET /api/import/status", a.apiImportStatus)
+	mux.HandleFunc("POST /api/import/retry", a.apiImportRetry)
+	mux.HandleFunc("POST /api/import/match", a.apiImportMatch)
+	mux.HandleFunc("GET /import/match", a.pageImportMatch)
 	mux.HandleFunc("POST /api/notifications/test", a.apiNotificationTest)
 	mux.HandleFunc("POST /api/notifications/timing", a.apiNotificationTiming)
 	mux.HandleFunc("GET /api/push/key", a.apiPushKey)
@@ -297,6 +308,7 @@ func (a *App) pageSimple(name, titleKey string) http.HandlerFunc {
 		}
 		if name == "login" {
 			lang := a.langOf(w, r)
+			data["SignupsClosed"] = a.signupsClosed()
 			data["LoginForm"] = uikit.RenderLoginForm(uikit.LoginForm{
 				Lang:       lang,
 				CSRF:       csrfkit.Token(r),
@@ -329,7 +341,16 @@ func (a *App) langOf(w http.ResponseWriter, r *http.Request) string {
 
 // pageLanding is the public front page: what TVT is and how to join. Visitors
 // see it at the root; everyone can open it at /welcome.
+// The app has nobody to win over: whoever opens it signs in.
 func (a *App) pageLanding(w http.ResponseWriter, r *http.Request) {
+	if appui.Asked(r) {
+		to := "/"
+		if auth.UserFrom(r.Context()) == nil {
+			to = "/login"
+		}
+		http.Redirect(w, r, to, http.StatusSeeOther)
+		return
+	}
 	a.page(w, r, "landing", "home.hero_title", map[string]any{})
 }
 
@@ -349,6 +370,11 @@ func (a *App) pageHome(w http.ResponseWriter, r *http.Request) {
 		}
 		a.localizeUpNext(lang, next)
 		data["UpNext"] = next
+		if data["Feed"], err = a.Store.HasFriends(u.ID); err != nil {
+			logger.Error("PAGE home friends uid=%d: %v", u.ID, err)
+			a.errorPage(w, r, http.StatusInternalServerError, "err.internal")
+			return
+		}
 	}
 	a.page(w, r, "home", "nav.home", data)
 }

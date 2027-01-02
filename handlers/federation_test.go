@@ -3,7 +3,7 @@ package handlers_test
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"net/http"
@@ -114,12 +114,15 @@ func TestFriendsAcrossServers(t *testing.T) {
 	}
 }
 
-func inboxRequest(t *testing.T, target *env, senderHost string, priv ed25519.PrivateKey, body []byte, mutate func(date, digest *string, sig []byte) []byte) int {
+func inboxRequest(t *testing.T, target *env, senderHost string, priv *mldsa.PrivateKey, body []byte, mutate func(date, digest *string, sig []byte) []byte) int {
 	date := strconv.FormatInt(time.Now().Unix(), 10)
 	sum := sha256.Sum256(body)
 	digest := base64.StdEncoding.EncodeToString(sum[:])
-	canon := []byte("TVT1\nPOST\n/federation/inbox\n" + hostOf(target) + "\n" + date + "\n" + digest)
-	sig := ed25519.Sign(priv, canon)
+	canon := []byte("TVT2\nPOST\n/federation/inbox\n" + hostOf(target) + "\n" + date + "\n" + digest)
+	sig, err := priv.Sign(nil, canon, &mldsa.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if mutate != nil {
 		sig = mutate(&date, &digest, sig)
 	}
@@ -141,8 +144,10 @@ func TestInboxRejectsForgeries(t *testing.T) {
 	b.signup(t, "bobby", true)
 	body := []byte(`{"type":"friend_request","id":"x","from":{"username":"mallory","name":"M"},"to":"bobby"}`)
 
-	imposterPub, imposterPriv, _ := ed25519.GenerateKey(nil)
-	_ = imposterPub
+	imposterPriv, err := mldsa.GenerateKey(mldsa.MLDSA87())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if code := inboxRequest(t, b, hostOf(a), imposterPriv, body, nil); code != 401 {
 		t.Fatalf("a message signed with the wrong key must be refused: %d", code)
 	}

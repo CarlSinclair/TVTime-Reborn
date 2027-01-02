@@ -1,7 +1,7 @@
 package federation
 
 import (
-	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -47,7 +47,7 @@ func (s *Service) verify(w http.ResponseWriter, r *http.Request) (string, []byte
 		return "", nil, false
 	}
 	sig, err := base64.StdEncoding.DecodeString(r.Header.Get("X-TVT-Signature"))
-	if err != nil || len(sig) != ed25519.SignatureSize {
+	if err != nil || len(sig) != mldsa.MLDSA87().SignatureSize() {
 		http.Error(w, "bad signature", http.StatusUnauthorized)
 		return "", nil, false
 	}
@@ -61,7 +61,7 @@ func (s *Service) verify(w http.ResponseWriter, r *http.Request) (string, []byte
 		http.Error(w, "unknown or blocked server", http.StatusForbidden)
 		return "", nil, false
 	}
-	if !ed25519.Verify(key, canonical(r.Method, r.URL.Path, s.Host, date, digest), sig) {
+	if err := mldsa.Verify(key, canonical(r.Method, r.URL.Path, s.Host, date, digest), sig, nil); err != nil {
 		if s.keyChanged(r.Context(), from) {
 			http.Error(w, "server key changed", http.StatusForbidden)
 			return "", nil, false

@@ -76,13 +76,13 @@ func TestWeakPasswordRejectedAtRegistration(t *testing.T) {
 func TestChannelsCannotBeEnabledWithoutSetup(t *testing.T) {
 	e := newEnv(t)
 	c := e.signup(t, "chan", false)
-	for _, ch := range []string{"telegram", "email", "push"} {
-		code, out := c.post("/api/notifications/settings", map[string]any{"master": map[string]bool{ch: true}, "prefs": map[string]any{}})
+	for _, ch := range []string{"telegram", "email"} {
+		code, out := c.form("/api/notifications/settings", url.Values{"chan": {ch}})
 		if code != 400 {
 			t.Errorf("%s enabled without being usable: %d %v", ch, code, out)
 		}
 	}
-	if code, _ := c.post("/api/notifications/settings", map[string]any{"master": map[string]bool{"in_app": true}, "prefs": map[string]any{}}); code != 200 {
+	if code, _ := c.form("/api/notifications/settings", url.Values{"chan": {"inapp"}}); code != 200 {
 		t.Errorf("in-app must always be allowed: %d", code)
 	}
 }

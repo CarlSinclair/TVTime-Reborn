@@ -2,7 +2,6 @@ package federation
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/base64"
 	"net/http/httptest"
 	"path/filepath"
@@ -73,7 +72,7 @@ func deliver(t *testing.T, from, to *e2eServer, toHost string) int {
 		body := []byte(it.Body)
 		date := strconv.FormatInt(time.Now().Unix(), 10)
 		digest := digestOf(body)
-		sig := ed25519.Sign(from.svc.priv, canonical("POST", it.Path, toHost, date, digest))
+		sig := mustSign(t, from.svc.priv, canonical("POST", it.Path, toHost, date, digest))
 		req := httptest.NewRequest("POST", it.Path, bytes.NewReader(body))
 		req.RemoteAddr = "203.0.113.9:4000"
 		req.Header.Set("X-TVT-Host", from.svc.Host)
@@ -95,10 +94,10 @@ func deliver(t *testing.T, from, to *e2eServer, toHost string) int {
 func TestYouTubeFederationEndToEnd(t *testing.T) {
 	snd := newE2EServer(t, e2eSender)
 	rcv := newE2EServer(t, recvHost)
-	if err := rcv.st.PinPeer(e2eSender, base64.StdEncoding.EncodeToString(snd.svc.pub)); err != nil {
+	if err := rcv.st.PinPeer(e2eSender, base64.StdEncoding.EncodeToString(snd.svc.pub.Bytes())); err != nil {
 		t.Fatal(err)
 	}
-	if err := snd.st.PinPeer(recvHost, base64.StdEncoding.EncodeToString(rcv.svc.pub)); err != nil {
+	if err := snd.st.PinPeer(recvHost, base64.StdEncoding.EncodeToString(rcv.svc.pub.Bytes())); err != nil {
 		t.Fatal(err)
 	}
 	if err := snd.st.SetPeerShare(recvHost, true); err != nil {

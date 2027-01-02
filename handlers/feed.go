@@ -11,28 +11,15 @@ import (
 
 const feedPage = 25
 
-// feedHTML renders one page of the home feed. mode says what it is: "friends"
-// for a friend timeline, "suggested" for the sample of open comments shown to
-// someone with no friends, "none" when there is nothing at all.
+// feedHTML renders one page of the friends' feed. mode is "friends", or "none" when
+// there is nothing at all, which is also what someone without friends gets.
 func (a *App) feedHTML(w http.ResponseWriter, r *http.Request, u *store.User, before string) (html, next, mode string, err error) {
-	friends, err := a.Store.Friends(u.ID)
+	events, err := a.Store.FriendFeed(u.ID, before, feedPage)
 	if err != nil {
 		return "", "", "", err
 	}
-	var events []store.FeedEvent
 	mode = "friends"
-	if len(friends) == 0 {
-		mode = "suggested"
-		if before == "" {
-			events, err = a.Store.RecentOpenComments(u.ID, 20)
-		}
-	} else {
-		events, err = a.Store.FriendFeed(u.ID, before, feedPage)
-	}
-	if err != nil {
-		return "", "", "", err
-	}
-	if len(events) == 0 && before == "" && mode == "friends" {
+	if len(events) == 0 && before == "" {
 		mode = "none"
 	}
 	lang := a.lang(w, r, u)
@@ -57,7 +44,7 @@ func (a *App) feedHTML(w http.ResponseWriter, r *http.Request, u *store.User, be
 			return "", "", "", err
 		}
 	}
-	if mode == "friends" && len(events) == feedPage {
+	if len(events) == feedPage {
 		next = events[len(events)-1].At
 	}
 	return buf.String(), next, mode, nil

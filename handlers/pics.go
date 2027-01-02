@@ -24,6 +24,8 @@ import (
 	"tvt/federation"
 	"tvt/logger"
 	"tvt/store"
+
+	"github.com/CarlSinclair/csuit-libs/redis"
 )
 
 const (
@@ -471,25 +473,14 @@ func (a *App) SweepPics(keep time.Duration) {
 	}
 }
 
-// RunPicJanitor sweeps abandoned uploads once at start-up and then daily, until
-// ctx ends.
+// RunPicJanitor sweeps abandoned uploads daily, until ctx ends.
 func (a *App) RunPicJanitor(ctx context.Context) {
 	select {
 	case <-ctx.Done():
 		return
 	case <-time.After(5 * time.Minute):
-		a.SweepPics(picKeepFor)
 	}
-	tick := time.NewTicker(24 * time.Hour)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			a.SweepPics(picKeepFor)
-		}
-	}
+	redis.Every(ctx, "pic_sweep", 24*time.Hour, func() { a.SweepPics(picKeepFor) })
 }
 
 // picAbsURL is the full address of a stored picture as another server needs it.

@@ -1,16 +1,13 @@
 package handlers
 
 import (
-	"github.com/CarlSinclair/csuit-libs/webpush"
-
-	"github.com/CarlSinclair/csuit-libs/twofa"
 	"net/http"
 	"strings"
 
+	"github.com/CarlSinclair/csuit-libs/csrfkit"
+
 	"tvt/auth"
 	"tvt/logger"
-	"tvt/notify"
-	"tvt/store"
 )
 
 var timezones = []string{
@@ -20,35 +17,6 @@ var timezones = []string{
 	"Europe/Moscow", "Africa/Cairo", "Africa/Lagos", "Africa/Johannesburg", "Asia/Dubai", "Asia/Riyadh", "Asia/Tehran", "Asia/Karachi",
 	"Asia/Kolkata", "Asia/Dhaka", "Asia/Bangkok", "Asia/Jakarta", "Asia/Shanghai", "Asia/Hong_Kong", "Asia/Singapore", "Asia/Seoul",
 	"Asia/Tokyo", "Australia/Perth", "Australia/Sydney", "Pacific/Auckland",
-}
-
-type prefRow struct {
-	ID       string
-	LabelKey string
-	Security bool
-	Pref     store.ChannelPref
-}
-
-func (a *App) prefRows(u *store.User) ([]prefRow, error) {
-	stored, err := a.Store.NotificationPrefs(u.ID)
-	if err != nil {
-		return nil, err
-	}
-	var rows []prefRow
-	for _, c := range notify.Categories {
-		if c.AdminOnly && !u.IsAdmin {
-			continue
-		}
-		p, ok := stored[c.ID]
-		if !ok {
-			p = c.Default
-		}
-		if c.Security {
-			p.InApp, p.Email = true, true
-		}
-		rows = append(rows, prefRow{ID: c.ID, LabelKey: c.LabelKey, Security: c.Security, Pref: p})
-	}
-	return rows, nil
 }
 
 func (a *App) pageSettings(w http.ResponseWriter, r *http.Request) {
@@ -81,48 +49,23 @@ func (a *App) pageSettings(w http.ResponseWriter, r *http.Request) {
 			a.errorPage(w, r, http.StatusInternalServerError, "err.internal")
 			return
 		}
-		left, err := a.Store.RecoveryCodesLeft(u.ID)
+		view, err := a.securityView(w, r, u)
 		if err != nil {
-			logger.Error("PAGE settings recovery uid=%d: %v", u.ID, err)
+			logger.Error("PAGE settings account uid=%d: %v", u.ID, err)
 			a.errorPage(w, r, http.StatusInternalServerError, "err.internal")
 			return
 		}
-		passkeys, err := a.passkeyRows(u)
-		if err != nil {
-			logger.Error("PAGE settings passkeys uid=%d: %v", u.ID, err)
-			a.errorPage(w, r, http.StatusInternalServerError, "err.internal")
-			return
-		}
-		data["Passkeys"] = passkeys
-		data["Blocked"] = blocked
-		data["RecoveryLeft"] = left
-		prefs, err := a.Store.TwoFAPrefs(u.ID)
-		if err != nil {
-			logger.Error("PAGE settings 2fa prefs uid=%d: %v", u.ID, err)
-			a.errorPage(w, r, http.StatusInternalServerError, "err.internal")
-			return
-		}
-		data["TwoFAPrefs"] = prefs
-		data["TelegramLinked"] = twoFAChat(u) != 0 && a.Bot.Configured()
-		data["MailOn"] = a.mailOK() && strings.TrimSpace(u.Email) != ""
-		data["TwoFAStatus"] = twofa.Summarize(u.TOTPEnabled, twoFAChat(u) != 0 && a.Bot.Configured(), len(passkeys) > 0)
+		data["Blocked"], data["Account"], data["Danger"] = blocked, view, a.dangerZone(a.lang(w, r, u))
+	case "profile":
+		data["ProfileMedia"] = a.profileMedia(a.lang(w, r, u), u)
 	case "notifications":
-		rows, err := a.prefRows(u)
+		tab, err := a.notificationSettings(a.lang(w, r, u), csrfkit.Token(r), u)
 		if err != nil {
-			logger.Error("PAGE settings prefs uid=%d: %v", u.ID, err)
+			logger.Error("PAGE settings notifications uid=%d: %v", u.ID, err)
 			a.errorPage(w, r, http.StatusInternalServerError, "err.internal")
 			return
 		}
-		data["Prefs"] = rows
-		devices, err := webpush.CountSubscriptions(u.ID)
-		if err != nil {
-			logger.Error("PAGE settings push uid=%d: %v", u.ID, err)
-			a.errorPage(w, r, http.StatusInternalServerError, "err.internal")
-			return
-		}
-		data["PushDevices"] = devices
-		data["TelegramReady"] = a.Bot.Configured()
-		data["EmailReady"] = u.Email != "" && u.EmailVerified
+		data["Notifications"] = tab
 	}
 	a.page(w, r, "settings", "nav.settings", data)
 }

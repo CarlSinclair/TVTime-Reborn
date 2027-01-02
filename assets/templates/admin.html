@@ -371,7 +371,7 @@
     <label>{{$.T "admin.faq_position"}}<input type="number" name="position" value="{{.Position}}"></label>
     <div class="notify-row"><span class="tswitch"><input type="checkbox" class="tswitch-input" id="faq-{{.ID}}-en" name="enabled" {{if .Enabled}}checked{{end}}><label for="faq-{{.ID}}-en" class="tswitch-label"><span class="ball"></span></label></span><label class="notify-text" for="faq-{{.ID}}-en">{{$.T "admin.faq_enabled"}}</label></div>
     <p class="form-error" role="alert" hidden></p>
-    <div class="faq-foot"><button class="icon-btn danger" type="submit" form="faq-del-{{.ID}}" aria-label="{{$.T "admin.faq_delete"}}" title="{{$.T "admin.faq_delete"}}"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg?v={{assetV}}#fa-trash"></use></svg></button><button class="btn" type="submit">{{$.T "settings.save"}}</button></div>
+    <div class="faq-foot"><button class="icon-btn danger" type="submit" form="faq-del-{{.ID}}" aria-label="{{$.T "admin.faq_delete"}}" title="{{$.T "admin.faq_delete"}}"><svg class="icon" aria-hidden="true"><use href="/static/icons.svg?v={{assetV}}#fa-trash"></use></svg></button><button class="btn btn-primary btn-icon-only" type="submit" aria-label="{{$.T "settings.save"}}" title="{{$.T "settings.save"}}"><svg class="icon"><use href="/static/ui/ui-icons.svg#fa-check"></use></svg></button></div>
   </form>
 </details>
 {{else}}<p class="muted center">{{$.T "admin.faq_none"}}</p>{{end}}

@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"golang.org/x/net/html"
-	"golang.org/x/net/html/atom"
 
 	"github.com/CarlSinclair/csuit-libs/appui"
 )
@@ -35,7 +34,6 @@ func (a *App) appAccount(r *appui.RuleSet) {
 	}
 	r.Buttons = append(r.Buttons,
 		call("[data-logout]", "", "/api/auth/logout", "", nil),
-		call("[data-logout-everywhere]", "", "/api/account/logout-everywhere", "", nil),
 		call("[data-resend-verify]", "", "/api/auth/resend-verify", "", quiet("verify_sent")),
 		call("[data-friend-add]", "data-friend-add", "/api/friends/request", "username", done("friend_sent")),
 		call("[data-friend-accept]", "data-friend-accept", "/api/friends/respond", "username", func(n *html.Node, act *appui.Action) {
@@ -47,10 +45,6 @@ func (a *App) appAccount(r *appui.RuleSet) {
 			act.Confirm, act.Label, act.Then, act.Done = say(n, "block_confirm"), say(n, "block"), "/", say(n, "user_blocked")
 		}),
 		call("[data-unblock]", "data-unblock", "/api/blocks/unblock", "username", nil),
-		call("[data-telegram-unlink-chat]", "", "/api/account/telegram/unlink-chat", "", nil),
-		call("#telegram-connect", "", "/api/account/telegram/link-token", "", nil),
-		call("[data-test-channel]", "data-test-channel", "/api/notifications/test", "channel", quiet("test_sent")),
-		call("#twofa-start", "", "/api/account/2fa/setup", "", nil),
 		appui.ButtonRule{Sel: "select#settings-lang", Do: func(*html.Node) *appui.Action {
 			return jsonCall("/api/account/locale", map[string]any{"locale": "$value"})
 		}},
@@ -58,11 +52,6 @@ func (a *App) appAccount(r *appui.RuleSet) {
 			return jsonCall("/api/account/timezone", map[string]any{"timezone": "$value"})
 		}},
 		appui.ButtonRule{Sel: "#tz-detect", Do: func(*html.Node) *appui.Action { return &appui.Action{Do: appui.Native, Target: "timezone"} }},
-		appui.ButtonRule{Sel: "[data-passkey-delete]", Do: func(n *html.Node) *appui.Action {
-			act := jsonCall("/api/account/passkey/"+appui.Attr(n, "data-passkey-delete")+"/delete", nil)
-			act.Confirm = say(n, "passkey_remove_confirm")
-			return act
-		}},
 		appui.ButtonRule{Sel: "[data-remove-media]", Do: func(n *html.Node) *appui.Action {
 			kind := strings.TrimSuffix(appui.Attr(n, "data-remove-media"), "s")
 			return jsonCall("/api/profile/"+kind+"/remove", nil)
@@ -70,11 +59,6 @@ func (a *App) appAccount(r *appui.RuleSet) {
 		appui.ButtonRule{Sel: "#passkey-step", Do: func(n *html.Node) *appui.Action {
 			return &appui.Action{Do: appui.Native, Target: "passkey", Fill: map[string]string{"begin": "/api/auth/passkey/begin", "finish": "/api/auth/2fa/passkey/finish",
 				"cancelled": say(n, "passkey_cancelled"), "error": say(n, "passkey_unsupported")}}
-		}},
-		appui.ButtonRule{Sel: "#passkey-add", Do: func(n *html.Node) *appui.Action {
-			fill := map[string]string{"begin": "/api/account/passkey/begin", "finish": "/api/account/passkey/finish", "cancelled": say(n, "passkey_cancelled"), "error": say(n, "passkey_unsupported")}
-			fill["name"] = appui.Attr(n, "data-name")
-			return &appui.Action{Do: appui.Native, Target: "passkey-add", Fill: fill}
 		}},
 		appui.ButtonRule{Sel: "[data-telegram-btn]", Do: func(n *html.Node) *appui.Action {
 			failed := say(n, "telegram_failed")
@@ -91,16 +75,13 @@ func (a *App) appAccount(r *appui.RuleSet) {
 			}
 			return act
 		}},
-		// The keys are on the page below the sheet.
-		appui.ButtonRule{Sel: "a[href=#passkey-box]", Do: func(*html.Node) *appui.Action { return &appui.Action{Do: appui.Close} }},
 	)
 	r.Nodes = append(r.Nodes,
 		appui.NodeRule{Sel: "[data-report-user]", Do: appReportUser},
-		appui.NodeRule{Sel: ".upload-dropzone,#import-picker,#import-picker-youtube", Do: appUpload},
+		appui.NodeRule{Sel: ".upload-dropzone,label.profile-media-tool,#import-picker,#import-picker-youtube", Do: appUpload},
 		appui.NodeRule{Sel: "#import-status", Do: func(*html.Node, *appui.Compiler) []*appui.Node {
 			return []*appui.Node{{T: appui.Frame, URL: "/api/import/status"}}
 		}},
-		appui.NodeRule{Sel: "#passkey-name", Do: func(*html.Node, *appui.Compiler) []*appui.Node { return nil }},
 		appui.NodeRule{Sel: "#timing-box", Do: appTiming},
 		appui.NodeRule{Sel: "[data-integrations]", Do: appIntegrations},
 		appui.NodeRule{Sel: "[data-api-keys]", Do: appKeys},
@@ -123,7 +104,7 @@ func (a *App) appAccount(r *appui.RuleSet) {
 		}},
 		appui.AnswerRule{Path: "/api/account/telegram/status", Do: func(req *http.Request, got map[string]any) *appui.Page {
 			if appui.Is(got, "chat_linked") {
-				return &appui.Page{Go: "/settings?tab=notifications"}
+				return &appui.Page{Go: "/settings?tab=account"}
 			}
 			return a.appTelegram(req, req.URL.Query().Get("link"))
 		}},
@@ -194,57 +175,6 @@ func appTiming(n *html.Node, c *appui.Compiler) []*appui.Node {
 	f.Children = append(f.Children, &appui.Node{T: appui.Group, When: &appui.When{Field: preset, Values: []string{custom}}, Children: []*appui.Node{num, by}}, appui.Sent(appui.TextOf(c.ByID("timing-save"))))
 	f.Done = say(n, "saved")
 	return []*appui.Node{appui.Box(appui.Head(2, appui.TextOf(appui.First(n, "h2"))), appui.Muted(appui.TextOf(appui.First(n, ".muted"))), f)}
-}
-
-// appNotifications gives the boxes of the notification settings, which a script
-// sends all together, a form.
-func appNotifications(doc *html.Node, _ *appui.Page) {
-	main := appui.First(doc, "main")
-	if main == nil || appui.First(main, "#channels-box") == nil {
-		return
-	}
-	const id = "notify-form"
-	f := newEl(atom.Form, "")
-	appui.Set(f, "id", id)
-	appui.Set(f, "data-autosubmit", "")
-	appui.Set(f, "data-api", "/api/notifications/settings")
-	appui.Set(f, "data-stay", "")
-	appui.Set(f, "data-success", say(main, "saved"))
-	field := func(in *html.Node, name string) {
-		appui.Set(in, "value", "1")
-		if appui.HasAttr(in, "disabled") {
-			// The server takes a box it does not hear of for one that is off.
-			on := "0"
-			if appui.HasAttr(in, "checked") {
-				on = "1"
-			}
-			f.AppendChild(hidden(name, on))
-			return
-		}
-		appui.Set(in, "name", name)
-		appui.Set(in, "form", id)
-	}
-	for _, in := range appui.All(main, "[data-master]") {
-		field(in, "master."+appui.Attr(in, "data-master")+":bool")
-	}
-	for _, in := range appui.All(main, "[data-cat]") {
-		field(in, "prefs."+appui.Attr(in, "data-cat")+"."+appui.Attr(in, "data-ch")+":bool")
-		// The column says what the box is for.
-		appui.Unset(in, "aria-label")
-	}
-	for _, x := range appui.All(main, "#channels-box") {
-		for _, t := range appui.All(x, ".notify-text") {
-			if b := appui.First(t, "strong"); b != nil {
-				appui.Remove(b)
-			}
-		}
-	}
-	// The heading of the page stays its first part.
-	before := main.FirstChild
-	if h := appui.First(main, "h1"); h != nil && h.Parent == main {
-		before = h.NextSibling
-	}
-	main.InsertBefore(f, before)
 }
 
 // appIntegrations is what the app does with the phone itself: its texts, the rest is
@@ -462,7 +392,14 @@ func (a *App) appImport(r *http.Request, got map[string]any) *appui.Page {
 	if un := appui.Items(job, "unmatched"); len(un) > 0 {
 		box.Children = append(box.Children, appui.Head(3, t("import.unmatched")))
 		for _, u := range un {
-			box.Children = append(box.Children, appui.Txt(appui.Str(u, "name")+" ("+t("js.import_reason_"+appui.Str(u, "reason"))+")"))
+			row := appui.Row(appui.Txt(appui.Str(u, "name") + " (" + t("js.import_reason_"+appui.Str(u, "reason")) + ")"))
+			if key := appui.Str(u, "key"); key != "" {
+				row.Children = append(row.Children, appui.Btn(t("js.import_fix"), "soft", &appui.Action{Do: appui.Go, Href: "/import/match?show=" + url.QueryEscape(key)}))
+			}
+			box.Children = append(box.Children, row)
+		}
+		if appui.Is(job, "retry") {
+			box.Children = append(box.Children, appui.Btn(t("js.import_retry"), "soft", jsonCall("/api/import/retry", nil)))
 		}
 	}
 	p.Nodes = append(p.Nodes, box)

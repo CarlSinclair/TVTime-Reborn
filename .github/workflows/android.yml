@@ -1,12 +1,13 @@
 name: android
 
 on:
+  workflow_call:
+    inputs:
+      release:
+        description: 'Tag of the release the app is added to.'
+        type: string
+        required: true
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - "android/**"
-      - ".github/workflows/android.yml"
   pull_request:
     paths:
       - "android/**"
@@ -16,8 +17,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-${{ github.ref }}
-  cancel-in-progress: true
+  group: android-apk
+  cancel-in-progress: false
 
 env:
   APP: tvt
@@ -102,3 +103,16 @@ jobs:
           name: tvt-apk
           path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+      - name: release
+        if: inputs.release != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.release }}
+        run: |
+          set -euo pipefail
+          mkdir dist
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/$APP-$VERSION_NAME.apk"
+          cd dist
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p SHA256SUMS
+          sha256sum "$APP-$VERSION_NAME.apk" >> SHA256SUMS
+          gh release upload "$TAG" "$APP-$VERSION_NAME.apk" SHA256SUMS --repo "$GITHUB_REPOSITORY" --clobber

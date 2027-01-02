@@ -93,6 +93,9 @@ func (a *App) newAccountKit() (*accountkit.Kit, error) {
 			return a.Store.DeactivateSelf(u.ID)
 		},
 		RevokeAll: func(r *http.Request, s accountkit.Subject, keepCurrent bool) error {
+			if keepCurrent {
+				return a.Auth.RevokeOthers(r, s.ID)
+			}
 			return a.Auth.RevokeAll(s.ID)
 		},
 		ClearSession: func(w http.ResponseWriter) { a.Auth.ClearCookies(w) },

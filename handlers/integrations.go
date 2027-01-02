@@ -99,14 +99,14 @@ func (a *App) apiIntegrationScrobble(w http.ResponseWriter, r *http.Request) {
 		a.okJSON(w, map[string]any{"matched": false, "reason": "no_episode_marker"})
 		return
 	}
-	at := ""
+	at, recent := "", true
 	if in.WatchedAt != "" {
 		t, perr := time.Parse(time.RFC3339, in.WatchedAt)
 		if perr != nil || t.After(time.Now().Add(5*time.Minute)) {
 			a.fail(w, r, errBadRequest)
 			return
 		}
-		at = store.Ts(t)
+		at, recent = store.Ts(t), time.Since(t) < 48*time.Hour
 	}
 	if err := a.allow(a.writeLimit, "scrobble:"+itoa(u.ID)); err != nil {
 		a.fail(w, r, err)
@@ -136,7 +136,10 @@ func (a *App) apiIntegrationScrobble(w http.ResponseWriter, r *http.Request) {
 			a.fail(w, r, err)
 			return
 		}
-		a.emitWatch(u, ep, 1)
+		// A watch history read for the first time goes back months: no news for friends.
+		if recent {
+			a.emitWatch(u, ep, 1)
+		}
 		logger.Info("INTEGRATION scrobble uid=%d service=%q show=%d s%de%d", u.ID, in.Service, sh.ID, season, episode)
 		a.okJSON(w, map[string]any{"matched": true, "show": sh.Name, "season": season, "episode": episode})
 		return

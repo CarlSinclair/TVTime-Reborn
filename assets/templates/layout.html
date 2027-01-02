@@ -11,6 +11,7 @@
 <link rel="icon" href="/static/img/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/static/img/apple-touch-icon.png">
 <script src="/static/theme.js?v={{assetV}}"></script>
+<link rel="stylesheet" href="/static/ui/ui-scoped.css?v={{uiV}}">
 <link rel="stylesheet" href="/static/app.css?v={{assetV}}">
 <link rel="stylesheet" href="/notifykit/notifykit.css?v={{assetV}}">
 <script src="/notifykit/notifykit.js?v={{assetV}}" defer></script>
@@ -102,9 +103,13 @@
   </div>
 </dialog>
 {{end}}
+{{if .User}}<div class="ui-scope" data-dialog-root></div><div id="dlg-i18n" hidden data-i18n-dlg-confirm-title="{{.T "js.confirm_ok"}}" data-i18n-dlg-confirm-button="{{.T "js.confirm_ok"}}" data-i18n-dlg-cancel="{{.T "js.cancel"}}" data-i18n-dlg-ok="{{.T "js.close"}}"></div>{{end}}
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <script type="application/json" id="i18n">{{.JSStrings}}</script>
 <script src="/static/captcha.js?v={{assetV}}" defer></script>
 <script src="/static/app.js?v={{assetV}}" defer></script>
+{{if .User}}<script src="/static/ui/ui-dialogs.js?v={{uiV}}" defer></script>
+<script src="/static/passkeys/passkey.js?v={{uiV}}" defer></script>
+<script src="/static/twofa/confirm.js?v={{uiV}}" defer></script>{{end}}
 </body>
 </html>{{end}}

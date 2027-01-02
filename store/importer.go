@@ -5,12 +5,24 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 )
 
+// UnmatchedShow is a show of an import that could not be placed. TVDBID is 0 when
+// the job keeps nothing but its name.
 type UnmatchedShow struct {
+	TVDBID int64  `json:"id,omitempty"`
 	Name   string `json:"name"`
 	Reason string `json:"reason"`
+}
+
+// Key names an unmatched show among those of its user.
+func (u UnmatchedShow) Key() string {
+	if u.TVDBID > 0 {
+		return strconv.FormatInt(u.TVDBID, 10)
+	}
+	return "n:" + u.Name
 }
 
 type ImportJob struct {
@@ -34,10 +46,10 @@ func (j *ImportJob) Active() bool { return j.Status == "pending" || j.Status == 
 
 const importCols = `id, user_id, source, status, total, matched, shows_done, episodes_added, episodes_skipped, follows_added, unmatched, error, created_at, COALESCE(finished_at,'')`
 
-func scanImport(sc interface{ Scan(...any) error }) (*ImportJob, error) {
+func scanImport(sc interface{ Scan(...any) error }, more ...any) (*ImportJob, error) {
 	var j ImportJob
 	var un string
-	if err := sc.Scan(&j.ID, &j.UserID, &j.Source, &j.Status, &j.Total, &j.Matched, &j.ShowsDone, &j.EpisodesAdded, &j.EpisodesSkipped, &j.FollowsAdded, &un, &j.Error, &j.CreatedAt, &j.FinishedAt); err != nil {
+	if err := sc.Scan(append([]any{&j.ID, &j.UserID, &j.Source, &j.Status, &j.Total, &j.Matched, &j.ShowsDone, &j.EpisodesAdded, &j.EpisodesSkipped, &j.FollowsAdded, &un, &j.Error, &j.CreatedAt, &j.FinishedAt}, more...)...); err != nil {
 		return nil, err
 	}
 	if un != "" {
@@ -86,13 +98,39 @@ func (s *Store) LatestImport(userID int64) (*ImportJob, error) {
 }
 
 func (s *Store) ImportJobWithPayload(id int64) (*ImportJob, string, error) {
-	row := s.DB.QueryRow(`SELECT `+importCols+`, payload FROM import_jobs WHERE id = ?`, id)
-	var j ImportJob
-	var un, payload string
-	if err := row.Scan(&j.ID, &j.UserID, &j.Source, &j.Status, &j.Total, &j.Matched, &j.ShowsDone, &j.EpisodesAdded, &j.EpisodesSkipped, &j.FollowsAdded, &un, &j.Error, &j.CreatedAt, &j.FinishedAt, &payload); err != nil {
+	var payload string
+	j, err := scanImport(s.DB.QueryRow(`SELECT `+importCols+`, payload FROM import_jobs WHERE id = ?`, id), &payload)
+	if err != nil {
 		return nil, "", fmt.Errorf("import job %d: %w", id, err)
 	}
-	return &j, payload, nil
+	return j, payload, nil
+}
+
+// UnmatchedImports are the user's imports that still hold the data of shows
+// nobody placed, newest first.
+func (s *Store) UnmatchedImports(userID int64) ([]*ImportJob, error) {
+	rows, err := s.DB.Query(`SELECT `+importCols+` FROM import_jobs WHERE user_id = ? AND source = 'tvtime' AND unmatched <> '' AND payload <> '' ORDER BY id DESC`, userID)
+	if err != nil {
+		return nil, fmt.Errorf("unmatched imports uid=%d: %w", userID, err)
+	}
+	defer rows.Close()
+	var out []*ImportJob
+	for rows.Next() {
+		j, err := scanImport(rows)
+		if err != nil {
+			return nil, fmt.Errorf("unmatched imports uid=%d: %w", userID, err)
+		}
+		out = append(out, j)
+	}
+	return out, rows.Err()
+}
+
+// KeepLeftovers stores what a job still has of its unmatched shows.
+func (s *Store) KeepLeftovers(id int64, leftovers string) error {
+	if _, err := s.DB.Exec(`UPDATE import_jobs SET payload = ? WHERE id = ?`, leftovers, id); err != nil {
+		return fmt.Errorf("keep leftovers of import %d: %w", id, err)
+	}
+	return nil
 }
 
 func (s *Store) StartImport(id int64) error {
@@ -118,23 +156,44 @@ func (s *Store) SaveImportProgress(j *ImportJob) error {
 	return nil
 }
 
-func (s *Store) FinishImport(id int64, status, errMsg string) error {
-	if _, err := s.DB.Exec(`UPDATE import_jobs SET status = ?, error = ?, payload = '', finished_at = ? WHERE id = ?`, status, errMsg, Now(), id); err != nil {
+// FinishImport closes a job. Of the uploaded export only leftovers is kept: the
+// shows that could not be matched, or nothing.
+func (s *Store) FinishImport(id int64, status, errMsg, leftovers string) error {
+	if _, err := s.DB.Exec(`UPDATE import_jobs SET status = ?, error = ?, payload = ?, finished_at = ? WHERE id = ?`, status, errMsg, leftovers, Now(), id); err != nil {
 		return fmt.Errorf("finish import %d: %w", id, err)
 	}
 	return nil
 }
 
+// RetryImport queues a finished job again for the shows it left unmatched. Its
+// finish time stays, which is what tells a retry from a first run.
+func (s *Store) RetryImport(id, userID int64) error {
+	res, err := s.DB.Exec(`UPDATE import_jobs SET status = 'pending' WHERE id = ? AND user_id = ? AND source = 'tvtime' AND status = 'done' AND unmatched <> ''`, id, userID)
+	if err != nil {
+		return fmt.Errorf("retry import %d: %w", id, err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return fmt.Errorf("retry import %d: %w", id, err)
+	} else if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// FailInterruptedImports closes the jobs a restart cut short. A retry goes back
+// to done, and the unmatched shows found so far can still be placed by hand.
 func (s *Store) FailInterruptedImports() (int64, error) {
-	res, err := s.DB.Exec(`UPDATE import_jobs SET status = 'failed', error = 'interrupted by a server restart', payload = '', finished_at = ? WHERE status IN ('pending','running')`, Now())
+	res, err := s.DB.Exec(`UPDATE import_jobs SET status = CASE WHEN finished_at IS NULL THEN 'failed' ELSE 'done' END, error = 'interrupted by a server restart',
+	  payload = CASE WHEN source = 'tvtime' AND unmatched <> '' THEN payload ELSE '' END, finished_at = ? WHERE status IN ('pending','running')`, Now())
 	if err != nil {
 		return 0, fmt.Errorf("fail interrupted imports: %w", err)
 	}
 	return res.RowsAffected()
 }
 
+// PruneImports drops old jobs, but not those with shows left to place.
 func (s *Store) PruneImports(olderThan time.Duration) error {
-	_, err := s.DB.Exec(`DELETE FROM import_jobs WHERE status IN ('done','failed') AND created_at < ?`, Ts(time.Now().Add(-olderThan)))
+	_, err := s.DB.Exec(`DELETE FROM import_jobs WHERE status IN ('done','failed') AND created_at < ? AND (source <> 'tvtime' OR unmatched = '')`, Ts(time.Now().Add(-olderThan)))
 	if err != nil {
 		return fmt.Errorf("prune imports: %w", err)
 	}

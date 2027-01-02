@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"mime/multipart"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -123,6 +124,111 @@ func TestTVTimeImportEndToEnd(t *testing.T) {
 	notes, _ := e.store.Notifications(u.ID, 10, 0)
 	if len(notes) == 0 {
 		t.Fatalf("no completion notification")
+	}
+}
+
+func TestImportLeftoversAreFixed(t *testing.T) {
+	e := newEnv(t)
+	c := e.signup(t, "fixer", true)
+	u, _ := e.store.UserByUsername("fixer")
+	if code, out := c.upload("/api/import/tvtime", zipOf(t, map[string]string{"tracking-prod-records-v2.csv": "user_id,key,created_at,s_id,series_name,season_number,episode_number,is_followed,is_for_later,is_archived,episode_id\n" +
+		"1,watch-episode-d,2020-02-04 10:00:00,9999,Nobody Knows,1,1,,,,70010\n1,user-series-y,2020-01-01 00:00:00,9999,Nobody Knows,,,true,false,false,\n"})); code != 200 {
+		t.Fatalf("upload: %d %v", code, out)
+	}
+	left := func(j map[string]any) int { un, _ := j["unmatched"].([]any); return len(un) }
+	if j := c.waitImport(); left(j) != 1 {
+		t.Fatalf("job = %v", j)
+	}
+	if code, out := c.post("/api/import/retry", map[string]any{}); code != 200 {
+		t.Fatalf("retry: %d %v", code, out)
+	}
+	if j := c.waitImport(); j["status"] != "done" || left(j) != 1 {
+		t.Fatalf("a retry that finds nothing must keep the show: %v", j)
+	}
+	pick := map[string]any{"show": "9999", "tmdb": "555"}
+	if code, out := c.post("/api/import/match", pick); code != 200 {
+		t.Fatalf("match: %d %v", code, out)
+	}
+	if j := c.importJob(); left(j) != 0 || j["episodes_added"] != float64(1) || j["episodes_skipped"] != float64(0) {
+		t.Fatalf("job after the match = %v", j)
+	}
+	var at string
+	if err := e.store.DB.QueryRow(`SELECT watched_at FROM watched WHERE user_id = ?`, u.ID).Scan(&at); err != nil || at != "2020-02-04 10:00:00" {
+		t.Fatalf("watch of the chosen show: %q %v", at, err)
+	}
+	if code, _ := c.post("/api/import/match", pick); code != 404 {
+		t.Fatalf("a show is fixed once: %d", code)
+	}
+}
+
+// Unmatched shows wait with their episodes for as long as it takes, past later
+// imports. An import that kept no data of them has nothing to place.
+func TestImportLeftoversWait(t *testing.T) {
+	e := newEnv(t)
+	c := e.signup(t, "patient", true)
+	u, _ := e.store.UserByUsername("patient")
+	export := func(id, name string) []byte {
+		return zipOf(t, map[string]string{"tracking-prod-records-v2.csv": "user_id,key,created_at,s_id,series_name,season_number,episode_number,is_followed,is_for_later,is_archived,episode_id\n" +
+			"1,watch-episode-d,2020-02-04 10:00:00," + id + "," + name + ",1,1,,,,70010\n1,user-series-y,2020-01-01 00:00:00," + id + "," + name + ",,,true,false,false,\n"})
+	}
+	left := func() (keys []string) {
+		un, _ := c.importJob()["unmatched"].([]any)
+		for _, v := range un {
+			key, _ := v.(map[string]any)["key"].(string)
+			keys = append(keys, key)
+		}
+		return keys
+	}
+	if _, err := e.store.DB.Exec(`INSERT INTO import_jobs (user_id, source, status, total, matched, shows_done, unmatched, created_at, finished_at) VALUES (?,'tvtime','done',2,1,2,'[{"name":"Old One","reason":"error"}]','2020-01-01 00:00:00','2020-01-01 00:10:00')`, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range [][2]string{{"9999", "Nobody Knows"}, {"9998", "Nor This"}, {"9999", "Nobody Knows"}} {
+		if code, out := c.upload("/api/import/tvtime", export(x[0], x[1])); code != 200 {
+			t.Fatalf("upload: %d %v", code, out)
+		}
+		c.waitImport()
+		time.Sleep(50 * time.Millisecond)
+	}
+	if got := strings.Join(left(), ","); got != "9999,9998" {
+		t.Fatalf("shows to place: %s", got)
+	}
+	if n, err := e.store.UnmatchedImports(u.ID); err != nil || len(n) != 2 {
+		t.Fatalf("a newer export takes its shows off the older ones: %d %v", len(n), err)
+	}
+	if code, _ := c.post("/api/import/match", map[string]any{"show": "n:Old One", "tmdb": "555"}); code != 404 {
+		t.Fatalf("a show without data was placed: %d", code)
+	}
+	var follows, watched int
+	count := func() {
+		if err := e.store.DB.QueryRow(`SELECT (SELECT COUNT(*) FROM follows WHERE user_id = ?1), (SELECT COUNT(*) FROM watched WHERE user_id = ?1)`, u.ID).Scan(&follows, &watched); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if count(); follows != 0 || watched != 0 {
+		t.Fatalf("follows=%d watched=%d", follows, watched)
+	}
+	// Another import at work does not stand in the way.
+	if _, err := e.store.DB.Exec(`INSERT INTO import_jobs (user_id, source, status, payload) VALUES (?,'tvtime','running','{}')`, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if code, out := c.post("/api/import/match", map[string]any{"show": "9999", "tmdb": "555"}); code != 200 {
+		t.Fatalf("place during an import: %d %v", code, out)
+	}
+	if count(); watched != 1 {
+		t.Fatalf("watched=%d", watched)
+	}
+	if got := strings.Join(left(), ","); got != "9998" {
+		t.Fatalf("shows still to place: %s", got)
+	}
+	// A restart closes the running one and keeps what is to be placed.
+	if _, err := e.store.FailInterruptedImports(); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.store.PruneImports(0); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := e.store.UnmatchedImports(u.ID); err != nil || len(n) != 1 {
+		t.Fatalf("after a clean-up: %d %v", len(n), err)
 	}
 }
 

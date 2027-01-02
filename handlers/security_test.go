@@ -322,8 +322,40 @@ func TestPasskeyLastMethodGuard(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows, _ := e.auth.Passkeys.List(u.ID)
-	if code, out := c.post(fmt.Sprintf("/api/account/passkey/%d/delete", rows[0].ID), nil); code != 400 || out["key"] != "err.passkey_last_method" {
+	if code, out := c.post("/api/account/passkey/delete", map[string]string{"id": fmt.Sprint(rows[0].ID)}); code != 400 || out["key"] != "err.passkey_last_method" {
 		t.Fatalf("deleting the only sign-in method must be refused: %d %v", code, out)
+	}
+}
+
+func TestRemovingASignInMethodNeedsProof(t *testing.T) {
+	e := newEnv(t)
+	c := newClient(t, e.srv.URL)
+	if status := c.telegramSignIn(92, "duo", "D"); status != 200 {
+		t.Fatalf("telegram login status %d", status)
+	}
+	u, err := e.store.UserByTelegramID(92)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.addPasskey(u.ID, "cred-2", "k")
+	rows, err := e.auth.Passkeys.List(u.ID)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("passkeys: %v %v", rows, err)
+	}
+	if code, out := c.post("/api/account/passkey/begin", nil); code != 200 {
+		t.Fatalf("another passkey was refused: %d %v", code, out)
+	}
+	if code, out := c.post("/api/account/passkey/delete", map[string]string{"id": fmt.Sprint(rows[0].ID)}); code != 401 || out["key"] != "err.mfa_bad_code" {
+		t.Fatalf("passkey removed without proof: %d %v", code, out)
+	}
+	if code, out := c.post("/api/account/telegram/unlink", nil); code == 200 {
+		t.Fatalf("telegram unlinked without proof: %d %v", code, out)
+	}
+	if n, err := e.auth.Passkeys.List(u.ID); err != nil || len(n) != 1 {
+		t.Fatalf("the passkey must still be there: %v %v", n, err)
+	}
+	if _, err := e.store.UserByTelegramID(92); err != nil {
+		t.Fatalf("telegram must still be linked: %v", err)
 	}
 }
 
@@ -340,10 +372,7 @@ func TestNotificationsPreferencesAndPages(t *testing.T) {
 	if !strings.Contains(raw, "New Fake Show episode is out!") {
 		t.Fatalf("notification not rendered: %s", raw)
 	}
-	if code, out := c.post("/api/notifications/settings", map[string]any{
-		"master": map[string]bool{"in_app": true, "push": false, "email": false, "telegram": false},
-		"prefs":  map[string]map[string]bool{"episodes": {"in_app": false}},
-	}); code != 200 {
+	if code, out := c.form("/api/notifications/settings", url.Values{"chan": {"inapp"}, "pref": {"social/inapp"}}); code != 200 {
 		t.Fatalf("save settings: %d %v", code, out)
 	}
 	e.nt.Send(u.ID, "episode_aired", "/episode/2", map[string]any{"show": "Fake Show", "code": "S01E02", "name": "Two"})
@@ -354,7 +383,7 @@ func TestNotificationsPreferencesAndPages(t *testing.T) {
 	if n, _ := e.store.UnreadCount(u.ID); n != 2 {
 		t.Fatalf("security alerts must ignore preferences, unread=%d", n)
 	}
-	if code, out := c.post("/api/notifications/test", map[string]string{"channel": "telegram"}); code != 400 || out["key"] != "err.notify_no_telegram" {
+	if code, out := c.form("/api/notifications/test", url.Values{"channel": {"telegram"}}); code != 400 || out["key"] != "err.notify_no_telegram" {
 		t.Fatalf("telegram test without a link: %d %v", code, out)
 	}
 	if status, body := c.get("/notifications/list?category=security"); status != 200 || !strings.Contains(body, "Password changed") {
@@ -753,5 +782,23 @@ func TestPasskeyUIHiddenWhenWebAuthnUnavailable(t *testing.T) {
 	disabled := auth.New(e.store, e.cfg.JWTSecret, false)
 	if disabled.PasskeysEnabled() {
 		t.Fatalf("a service without EnableWebAuthn must report passkeys as disabled")
+	}
+}
+
+func TestSigningTheOthersOutKeepsThisDevice(t *testing.T) {
+	e := newEnv(t)
+	here := e.signup(t, "keeper", true)
+	there := newClient(t, e.srv.URL)
+	if code, out := there.post("/api/auth/login", map[string]string{"email": "keeper@example.com", "password": "Passw0rd!x1"}); code != 200 {
+		t.Fatalf("second sign-in: %d %v", code, out)
+	}
+	if code, out := here.post("/api/account/logout-everywhere", nil); code != 200 || out["ok"] != true {
+		t.Fatalf("sign the others out: %d %v", code, out)
+	}
+	if code, body := here.get("/settings?tab=account"); code != 200 || !strings.Contains(body, `id="sessions-card"`) {
+		t.Errorf("this device was signed out as well: %d", code)
+	}
+	if _, body := there.get("/settings?tab=account"); strings.Contains(body, `id="sessions-card"`) {
+		t.Errorf("the other device is still signed in")
 	}
 }

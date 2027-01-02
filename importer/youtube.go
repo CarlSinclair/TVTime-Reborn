@@ -297,7 +297,7 @@ func (r *Runner) runYouTube(job *store.ImportJob, payload string) {
 	if err := r.Store.SaveImportProgress(job); err != nil {
 		logger.Error("IMPORT job=%d: %v", job.ID, err)
 	}
-	if err := r.Store.FinishImport(job.ID, "done", ""); err != nil {
+	if err := r.Store.FinishImport(job.ID, "done", "", ""); err != nil {
 		logger.Error("IMPORT job=%d: %v", job.ID, err)
 		return
 	}

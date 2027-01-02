@@ -21,7 +21,7 @@ var (
 )
 
 // appCert is the fingerprint of the certificate the published Android app is signed with.
-const appCert = "A1:4B:DE:12:8D:39:C1:E1:1D:7A:7B:9F:17:C3:C2:3F:90:2F:1A:BA:6E:B6:D2:70:93:3F:59:2C:1C:D1:36:1A"
+const appCert = "5C:E9:DF:52:72:60:DA:0B:4E:27:0D:20:15:1D:15:C9:A3:B9:44:23:BA:06:B9:1C:E3:D6:B2:B8:2E:12:89:89"
 
 func newPasskeys(db func() *sql.DB, sessions *session.Manager) *passkeys.Service {
 	return &passkeys.Service{

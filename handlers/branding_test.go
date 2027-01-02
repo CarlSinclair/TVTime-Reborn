@@ -93,7 +93,7 @@ func TestVisitorsGetAHomepageAndMembersGetTheApp(t *testing.T) {
 	}
 	alice := e.signup(t, "alice", true)
 	_, home := alice.get("/")
-	if strings.Contains(home, "Never lose your place") || !strings.Contains(home, "data-home-tab") {
+	if strings.Contains(home, "Never lose your place") || !strings.Contains(home, `id="home-upcoming"`) {
 		t.Fatalf("a signed-in member gets the app at the root")
 	}
 	if _, w := alice.get("/welcome"); !strings.Contains(w, "Never lose your place") || !strings.Contains(w, `href="/welcome"`) {

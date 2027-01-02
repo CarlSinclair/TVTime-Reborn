@@ -3,7 +3,7 @@ package federation
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
+	"crypto/mldsa"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -23,10 +23,12 @@ import (
 	"tvt/notify"
 	"tvt/secretbox"
 	"tvt/store"
+
+	"github.com/CarlSinclair/csuit-libs/redis"
 )
 
 const (
-	keyName   = "fed_ed25519_private"
+	keyName   = "fed_mldsa87_private"
 	keyLabel  = "federation-key"
 	dateSkew  = 5 * time.Minute
 	inboxPath = "/federation/inbox"
@@ -70,8 +72,8 @@ type Service struct {
 	// DeleteUserAvatar removes a kept person avatar file that is no longer in use.
 	DeleteUserAvatar func(ctx context.Context, name string) error
 
-	priv      ed25519.PrivateKey
-	pub       ed25519.PublicKey
+	priv      *mldsa.PrivateKey
+	pub       *mldsa.PublicKey
 	client    *http.Client
 	ipLimit   *auth.Limiter
 	hostLimit *auth.Limiter
@@ -82,7 +84,7 @@ type Service struct {
 	failures map[int64]int
 }
 
-// New prepares the server's identity: an Ed25519 key created on first start
+// New prepares the server's identity: an ML-DSA-87 key created on first start
 // and kept sealed in the database.
 func New(st *store.Store, nt *notify.Service, host, secret string, insecure bool, block, allow []string) (*Service, error) {
 	s := &Service{Store: st, Notify: nt, Host: strings.ToLower(host), Secret: secret, Insecure: insecure, Block: map[string]bool{}, Allow: map[string]bool{}, failures: map[int64]int{},
@@ -111,25 +113,27 @@ func (s *Service) loadKey() error {
 			return fmt.Errorf("open federation key: %w", err)
 		}
 		raw, err := base64.RawURLEncoding.DecodeString(plain)
-		if err != nil || len(raw) != ed25519.PrivateKeySize {
+		if err != nil {
 			return errors.New("federation key is corrupt")
 		}
-		s.priv = ed25519.PrivateKey(raw)
-		s.pub = s.priv.Public().(ed25519.PublicKey)
+		if s.priv, err = mldsa.NewPrivateKey(mldsa.MLDSA87(), raw); err != nil {
+			return fmt.Errorf("federation key is corrupt: %w", err)
+		}
+		s.pub = s.priv.PublicKey()
 		return nil
 	}
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	priv, err := mldsa.GenerateKey(mldsa.MLDSA87())
 	if err != nil {
 		return fmt.Errorf("generate federation key: %w", err)
 	}
-	sealed, err := secretbox.Seal(s.Secret, keyLabel, base64.RawURLEncoding.EncodeToString(priv))
+	sealed, err := secretbox.Seal(s.Secret, keyLabel, base64.RawURLEncoding.EncodeToString(priv.Bytes()))
 	if err != nil {
 		return fmt.Errorf("seal federation key: %w", err)
 	}
 	if err := s.Store.KVSet(keyName, sealed); err != nil {
 		return err
 	}
-	s.priv, s.pub = priv, pub
+	s.priv, s.pub = priv, priv.PublicKey()
 	logger.Info("FEDERATION generated this server's key")
 	return nil
 }
@@ -142,12 +146,23 @@ func (s *Service) scheme() string {
 }
 
 func canonical(method, path, host, date, digest string) []byte {
-	return []byte("TVT1\n" + method + "\n" + path + "\n" + strings.ToLower(host) + "\n" + date + "\n" + digest)
+	return []byte("TVT2\n" + method + "\n" + path + "\n" + strings.ToLower(host) + "\n" + date + "\n" + digest)
 }
 
 func digestOf(body []byte) string {
 	sum := sha256.Sum256(body)
 	return base64.StdEncoding.EncodeToString(sum[:])
+}
+
+// protocol 2 signs with ML-DSA-87; servers on version 1 signed with Ed25519.
+const protocol = 2
+
+func parseKey(key string) (*mldsa.PublicKey, error) {
+	raw, err := base64.StdEncoding.DecodeString(key)
+	if err != nil {
+		return nil, err
+	}
+	return mldsa.NewPublicKey(mldsa.MLDSA87(), raw)
 }
 
 type wellKnown struct {
@@ -162,7 +177,7 @@ type wellKnown struct {
 func (s *Service) WellKnown(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "public, max-age=3600")
-	doc := wellKnown{Version: 1, Host: s.Host, Key: base64.StdEncoding.EncodeToString(s.pub)}
+	doc := wellKnown{Version: protocol, Host: s.Host, Key: base64.StdEncoding.EncodeToString(s.pub.Bytes())}
 	if s.MediaOrigin != nil {
 		doc.Media = s.MediaOrigin()
 	}
@@ -229,7 +244,7 @@ func (s *Service) fetch(ctx context.Context, host, path string, out any) (int, e
 // peerKey returns the pinned key of another server, learning it from its
 // well-known document on first contact. A later change is refused until a
 // human clears the pin.
-func (s *Service) peerKey(ctx context.Context, host string) (ed25519.PublicKey, error) {
+func (s *Service) peerKey(ctx context.Context, host string) (*mldsa.PublicKey, error) {
 	host = strings.ToLower(host)
 	if !ValidHost(host, s.Insecure) || s.Block[host] || host == s.Host || (len(s.Allow) > 0 && !s.Allow[host]) {
 		return nil, ErrBadHost
@@ -238,11 +253,11 @@ func (s *Service) peerKey(ctx context.Context, host string) (ed25519.PublicKey, 
 		if p.Blocked {
 			return nil, ErrBadHost
 		}
-		raw, err := base64.StdEncoding.DecodeString(p.PublicKey)
-		if err != nil || len(raw) != ed25519.PublicKeySize {
-			return nil, errors.New("federation: stored key is corrupt")
+		key, err := parseKey(p.PublicKey)
+		if err != nil {
+			return nil, fmt.Errorf("federation: the key kept for %s is not usable, forget it under Admin > Servers: %w", host, err)
 		}
-		return ed25519.PublicKey(raw), nil
+		return key, nil
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return nil, err
 	}
@@ -258,8 +273,7 @@ func (s *Service) peerKey(ctx context.Context, host string) (ed25519.PublicKey, 
 	}
 	s.applyProfile(ctx, host, doc)
 	logger.Info("FEDERATION pinned the key of %s", host)
-	raw, _ := base64.StdEncoding.DecodeString(doc.Key)
-	return ed25519.PublicKey(raw), nil
+	return parseKey(doc.Key)
 }
 
 // NormalizeHost reduces what an admin typed (possibly a full URL) to a bare
@@ -291,12 +305,14 @@ func (s *Service) currentDoc(ctx context.Context, host string) (*wellKnown, erro
 	if err != nil {
 		return nil, err
 	}
-	if code != http.StatusOK || doc.Version != 1 || !strings.EqualFold(doc.Host, host) {
+	if code != http.StatusOK || !strings.EqualFold(doc.Host, host) {
 		return nil, fmt.Errorf("%w: %s does not run TVT federation", ErrUnreachable, host)
 	}
-	raw, err := base64.StdEncoding.DecodeString(doc.Key)
-	if err != nil || len(raw) != ed25519.PublicKeySize {
-		return nil, fmt.Errorf("federation: %s published an invalid key", host)
+	if doc.Version != protocol {
+		return nil, fmt.Errorf("%w: %s runs federation version %d, this server needs %d", ErrUnreachable, host, doc.Version, protocol)
+	}
+	if _, err := parseKey(doc.Key); err != nil {
+		return nil, fmt.Errorf("federation: %s published an invalid key: %w", host, err)
 	}
 	return &doc, nil
 }
@@ -610,7 +626,10 @@ func (s *Service) call(ctx context.Context, host, path string, body []byte) (int
 	}
 	date := strconv.FormatInt(time.Now().Unix(), 10)
 	digest := digestOf(body)
-	sig := ed25519.Sign(s.priv, canonical(http.MethodPost, path, host, date, digest))
+	sig, err := s.priv.Sign(nil, canonical(http.MethodPost, path, host, date, digest), &mldsa.Options{})
+	if err != nil {
+		return 0, nil, fmt.Errorf("federation: sign message to %s: %w", host, err)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.scheme()+"://"+host+path, bytes.NewReader(body))
 	if err != nil {
 		return 0, nil, err
@@ -636,9 +655,10 @@ func (s *Service) call(ctx context.Context, host, path string, body []byte) (int
 // expired leases. It returns when ctx ends.
 func (s *Service) Run(ctx context.Context) {
 	s.markAllForCatchUp()
-	tick := time.NewTicker(15 * time.Second)
+	const outboxEvery, peersEvery = 15 * time.Second, 30 * time.Minute
+	tick := time.NewTicker(outboxEvery)
 	purge := time.NewTicker(time.Hour)
-	renew := time.NewTicker(30 * time.Minute)
+	renew := time.NewTicker(peersEvery)
 	defer tick.Stop()
 	defer purge.Stop()
 	defer renew.Stop()
@@ -647,10 +667,12 @@ func (s *Service) Run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			s.Flush(ctx)
+			redis.RunOncePer("federation_outbox", outboxEvery, func() { s.Flush(ctx) })
 		case <-renew.C:
-			s.RenewLeases(ctx)
-			s.CatchUpPeers(ctx)
+			redis.RunOncePer("federation_peers", peersEvery, func() {
+				s.RenewLeases(ctx)
+				s.CatchUpPeers(ctx)
+			})
 		case <-purge.C:
 			s.PurgeExpired()
 			if err := s.Store.PurgeSignatures(30 * time.Minute); err != nil {

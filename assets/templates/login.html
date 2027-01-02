@@ -5,7 +5,7 @@
   <h1>{{.T "auth.login"}}</h1>
   {{if .Data.ErrorKey}}<p class="notice err" role="alert">{{.T .Data.ErrorKey}}</p>{{end}}
   {{.Data.LoginForm}}
-  <p class="center mt-10"><a href="/register">{{.T "auth.register"}}</a></p>
+  {{if not .Data.SignupsClosed}}<p class="center mt-10"><a class="btn ghost wide" href="/register">{{.T "auth.register"}}</a></p>{{end}}
 </div></main>
 <script src="/static/ui/ui-password.js" defer></script>
 <script src="/static/ui/ui-login.js" defer></script>

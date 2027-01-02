@@ -15,6 +15,8 @@ import (
 	"tvt/tvdb"
 	"tvt/tvmaze"
 	"tvt/youtube"
+
+	"github.com/CarlSinclair/csuit-libs/redis"
 )
 
 const (
@@ -239,25 +241,22 @@ func (s *Syncer) Run(ctx context.Context) {
 		return
 	}
 	logger.Info("SYNC worker started")
-	queue := time.NewTicker(time.Minute)
-	poll := time.NewTicker(time.Hour)
-	defer queue.Stop()
-	defer poll.Stop()
-	s.pollChanges(ctx)
-	s.drainQueue(ctx)
-	s.fillLocalizations(ctx)
-	for {
-		select {
-		case <-ctx.Done():
-			logger.Info("SYNC worker stopped")
-			return
-		case <-poll.C:
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	poll := redis.NewJob("show_changes", time.Hour, time.Minute)
+	queue := redis.NewJob("show_queue", time.Minute, time.Minute)
+	for ctx.Err() == nil {
+		poll.Run(func() {
 			s.pollChanges(ctx)
 			s.fillLocalizations(ctx)
-		case <-queue.C:
-			s.drainQueue(ctx)
+		})
+		queue.Run(func() { s.drainQueue(ctx) })
+		select {
+		case <-ctx.Done():
+		case <-tick.C:
 		}
 	}
+	logger.Info("SYNC worker stopped")
 }
 
 func (s *Syncer) cursor() (time.Time, time.Time) {

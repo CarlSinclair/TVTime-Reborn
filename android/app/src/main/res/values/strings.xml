@@ -3,5 +3,5 @@
     <string name="app_name">TVT</string>
     <string name="push_channel">Episode alerts and replies</string>
     <string name="shell_instance_title">Which TVT server is yours?</string>
-    <string name="shell_instance_hint">tvt</string>
+    <string name="shell_instance_host" translatable="false">tvt.example.com</string>
 </resources>
